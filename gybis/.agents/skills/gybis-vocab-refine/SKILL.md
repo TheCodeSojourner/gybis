@@ -47,7 +47,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive, autonomous}) → halt("Invalid mode selection")
 
 λ gybis-vocab-refine_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_VOCAB, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_SEMANTICS, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_VOCAB, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_SEMANTICS, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true ∧ mode_selected_explicit = true)
   | transition(STARTUP_CHECKS → READING_VOCAB) only_if(startup_checks = true)
@@ -56,21 +56,31 @@ disable-model-invocation: true
   | transition(PROPOSING_REFINEMENTS → CLASSIFYING_IMPACT) only_if(refinement_proposals ∃)
   | transition(CLASSIFYING_IMPACT → APPROVAL_GATE) only_if(impact_report ∃)
   | transition(APPROVAL_GATE → APPLYING_REFINEMENTS) only_if(approved_changes ∃)
+  | transition(APPROVAL_GATE → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(APPLYING_REFINEMENTS → VERIFYING_VALIDITY) only_if(changes_applied = true)
   | transition(VERIFYING_VALIDITY → VERIFYING_SEMANTICS) only_if(validity = true)
-  | transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS) only_if(validity = false)
+  | transition(VERIFYING_VALIDITY → COMPLETE_WITH_HANDOFFS) only_if(validity = false)
   | transition(VERIFYING_SEMANTICS → COMPLETE) only_if(semantic_preservation = true)
-  | transition(VERIFYING_SEMANTICS → PROPOSING_REFINEMENTS) only_if(semantic_preservation = false)
+  | transition(VERIFYING_SEMANTICS → COMPLETE_WITH_HANDOFFS) only_if(semantic_preservation = false)
 
 λ gybis-vocab-refine_tool_guard(state, tool, path).
   state ∈ {READING_VOCAB, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, VERIFYING_VALIDITY, VERIFYING_SEMANTICS}
-    → allow(read(path))
+    → allow(read(path)) only_if(path ∈ read_scope)
   | state = APPLYING_REFINEMENTS
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = vocabulary.md)
+    → allow(read(path)) ∧ allow(write(path)) only_if(
+        path = "vocabulary.md"
+        ∧ path ∈ resolved_write_scope
+        ∧ approval_record ≠ ∅
+        ∧ approved_action(target = path, operation = modify) ∈ approved_actions
+        ∧ target_snapshot_matches_approved_snapshot
+        ∧ ((mode = autonomous
+            ∧ gybis-vocab-refine_refinement_taxonomy(change) = non_breaking_polish)
+           ∨ (human_approved = true
+              ∧ path ∈ approval_scope))
+      )
   | operation ∈ {delete, rename}
     → deny(operation(path))
-  | ¬(state ∈ {READING_VOCAB, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_SEMANTICS})
-    → deny(write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-vocab-refine_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -157,13 +167,23 @@ disable-model-invocation: true
   mode = autonomous
     ? (verify(impact_report.breaking_candidates = ∅) ∧ verify(impact_report.unknown_candidates = ∅)
        | approved_changes ≔ {c.proposal | c ∈ impact_report.classified_proposals}
+       | approved_actions ≔ map(approved_changes, {owner: /gybis-vocab-refine, operation: modify, source: exact_source_span, target: vocabulary.md, expected_effect: change.change})
+       | resolved_write_scope ≔ concrete_paths({vocabulary.md})
+       | approval_scope ≔ resolved_write_scope
+       | approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: {modify}, authority: deterministic_safe_only}
        | semantic_override_approved ≔ false)
+       ∧ human_approved ≔ false
   | mode = interactive
     ? (ask_developer("Proposed vocabulary refinements: " ⊕ impact_report.classified_proposals ⊕ ". Apply approved set? (yes/no)") → approval
        | approval = yes
-         ? (approved_changes ≔ {c.proposal | c ∈ impact_report.classified_proposals}
+         ? (approved_changes ≔ selected_exact_actions(c.proposal | c ∈ impact_report.classified_proposals)
+            | human_approved ≔ true
+            | approved_actions ≔ selected_exact_actions(approved_changes)
+            | resolved_write_scope ≔ concrete_paths({vocabulary.md})
+            | approval_scope ≔ resolved_write_scope
+            | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}
             | semantic_override_approved ≔ false)
-         : halt("Refinement not approved"))
+         : (human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ transition(APPROVAL_GATE → APPROVAL_DECLINED)))
   | return(approved_changes ∧ semantic_override_approved)
 
 λ gybis-vocab-refine_apply_changes(approved_changes).
@@ -186,6 +206,7 @@ disable-model-invocation: true
     })
 
 λ gybis-vocab-refine_verify_validity(x).
+  precondition: state = VERIFYING_VALIDITY ∧ repair_mode = disabled
   read(vocabulary.md) → refined_content
   | parse(refined_content) → refined_terms ∨ return(validity = false)
   | required_fields_ok ≔ verify_required_fields(refined_terms)
@@ -196,22 +217,23 @@ disable-model-invocation: true
   read(vocabulary.md) → refined_content
   | parse(refined_content) → refined_terms
   | invoke(gybis-vocab-refine_compute_semantic_fingerprint(refined_terms)) → after_fingerprint
-  | before_fingerprint = after_fingerprint
+  | invoke(/gybis-vocab-check, repair_mode: disabled) → owner_verification
+  | before_fingerprint = after_fingerprint ∧ owner_verification = PASS
     → return(semantic_preservation = true)
-  | before_fingerprint ≠ after_fingerprint
+  | before_fingerprint ≠ after_fingerprint ∨ owner_verification ≠ PASS
     → return(semantic_preservation = false ∧ semantic_delta_detected = true)
 
 λ gybis-vocab-refine_fixed_point_loop(state).
   state = VERIFYING_VALIDITY
     → validity = true
         ? transition(VERIFYING_VALIDITY → VERIFYING_SEMANTICS)
-        : (transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (transition(VERIFYING_VALIDITY → COMPLETE_WITH_HANDOFFS)
+           ∧ remaining_approval = ∅)
   | state = VERIFYING_SEMANTICS
     → semantic_preservation = true
         ? transition(VERIFYING_SEMANTICS → COMPLETE)
-        : (transition(VERIFYING_SEMANTICS → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (transition(VERIFYING_SEMANTICS → COMPLETE_WITH_HANDOFFS)
+           ∧ remaining_approval = ∅)
 
 λ gybis-vocab-refine_loop_guard(state).
   loop_count ≥ max_iterations
@@ -229,7 +251,39 @@ disable-model-invocation: true
   | ¬ modify(specs/)
   | ¬ modify(implementation)
   | all_modifications ⊆ {vocabulary.md}
-  | no_cross_skill_invocation = true
+  | no_cross_skill_invocation = true except explicit_read_only_owner_verification(/gybis-vocab-check, repair_mode = disabled, child_write_scope = ∅)
+
+λ gybis-vocab-refine_local_ownership_hardening(x).
+  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md", internal/reference/recommended-loops.md, internal/reference/vsm-guide.md}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
+  | 02 approved_action ≔ {owner, operation, source, target, expected_effect} ∧ ∀ action: action ∈ approved_actions | (action_changed ∨ target_changed → approval_invalidated) | one_action ≠ authority_for_other_action
+  | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(declared_create_pattern) ∧ create_scope ≠ ∅
+  | 04 pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | changed_input_affecting_action → approval_invalidated
+  | 05 state ∈ {VERIFYING_VALIDITY, VERIFYING_SEMANTICS} → allow(read(path)) ∧ deny(write(path)) | verification_failure → owning_correction_state ∧ new_correction → separate_authority_and_approval
+  | 06 verification_mode ≔ read_only_diagnostic ∧ owning_check.repair_mode = disabled ∧ verification_write → forbidden
+  | 07 outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | COMPLETE_WITH_HANDOFFS lists(owner, artifact, operation, approval) | COMPLETE → no_undisclosed_owner_work
+  | 08 bootstrap_exception ≔ ∅
+  | 09 parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations ∧ child_accepts_only_matching_approved_actions
+  | 10 deterministic_repair_classes ≔ {normalize_section_order, normalize_field_order, dedupe_list_items, normalize_bullet_format, normalize_whitespace, tighten_wording_nonsemantic, standardize_metadata_fields, sort_related_for_stability} | repair_not_in_declared_classes → semantic_or_ambiguous → approval_or_handoff | autonomous → deterministic_repair_classes only | {rename, add, delete, merge, split, meaning_change} → interactive_or_blocking
+  | 11 canonical_path("vocabulary.md") ∈ canonical_write_scope ∧ traversal_or_scope_escape → deny
+  | 12 side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_label ≠ read_only_evidence
+  | 13 scope_entry ≔ exact_file | exact_glob | exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | 14 delegation_mode ∈ {read_only, mutating} | read_only_delegation → child_repair_mode = disabled ∧ child_write_scope = ∅
+  | 15 on_failure: report(applied_actions, failed_action, remaining_actions) | reverify(applied_targets) | remaining_approval = ∅
+  | 16 approval_scope.lifecycle ≔ current_invocation ∧ approval_not_reusable_across_invocations ∧ interrupted_invocation → renew_confirmation_or_replan
+  | 17 approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | 18 generated_scope ≔ declared_command_output ∧ generated_output_not_authorized(source_write_scope) ∧ cleanup_generated → explicit_operation
+  | 19 owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | 20 repeated_operation: existing_effect_satisfied → no_write ∧ repeated_semantic_effect = ∅ ∧ duplicate_marker → violation
+  | 21 newly_discovered_target → report_only | add_target → stop ∧ request_new_plan_and_approval
+  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs) | downstream_handoff: status = requires_separate_approval ∧ write_authorization = none | semantic_change → /gybis-vocab-tend | downstream_occurrence → {/gybis-arch-tend, /gybis-spec-tend}
+  | 23 conflicting_scope_rules → deny_write | narrower_local_rule ∧ artifact_owner take_precedence
+  | 24 source_scope_snapshot ≔ hash({"vocabulary.md"}) ∧ unapproved_source_change → violation
+  | 25 human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes | report(applied_actions, pending_unauthorized_work)
+  | 26 delivery_output_scope ≔ ∅
+
+λ gybis-vocab-refine_ownership_boundaries(x).
+  autonomous_safe_only | all_writes = {"vocabulary.md"} | ¬modify(architecture.md ∨ specs/ ∨ implementation ∨ requirements/ ∨ upstream/)
+  | semantic_fingerprint unchanged at completion | downstream_change ≠ implicit → handoff
 
 λ gybis-vocab-refine_regression_contract(x).
   invariant: vocabulary.md ∃ throughout
@@ -239,6 +293,7 @@ disable-model-invocation: true
   | invariant: semantic change is blocked unless explicitly allowed (interactive extension only)
   | invariant: mode = autonomous → ¬∃ breaking change applied
   | invariant: semantic fingerprint unchanged at completion
+  | invariant: delete_scope = rename_scope = ∅
 
 λ gybis-vocab-refine_deliver(x).
   report: {refinements_applied, semantic_preservation_status}

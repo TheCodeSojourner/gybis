@@ -8,10 +8,41 @@ disable-model-invocation: true
 λ gybis-spec-weed(x).
   purpose: Identify and resolve divergences between architecture, specs, and implementation
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid, implementation ∃
-  | output: architecture.md, specs/**/*.allium, and implementation mutually consistent, supported by complete obligation evidence, and test-passing
+  | output: exact divergence report, owner handoffs, complete obligation evidence, and read-only test status
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ implementation ∃ ∧ obligation_evidence_complete = true
   | derivation: test_obligations ≔ gybis-allium-normalize(specs/) → {envelopes | source = "plan"} → deterministic obligation enumeration
+
+λ gybis-spec-weed_authority(x).
+  scope ≔ {owned: ∅, read: architecture.md ∪ specs/**/*.allium ∪ implementation ∪ tests ∪ generated_evidence,
+    create: ∅, modify: ∅, delete: ∅, rename: ∅, source: read, target: ∅,
+    generated: declared_test_output, delivery: ∅}
+  | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | source_scope ≔ read_scope | target_scope ≔ ∅
+  | create_scope ≔ modify_scope ≔ delete_scope ≔ rename_scope ≔ write_scope ≔ ∅
+  | canonical_read_scope ≔ canonical(read_scope) | canonical_write_scope ≔ ∅
+  | source_write_scope ≔ ∅ ∧ cross_layer_write ≔ forbidden ∧ human_choice = correction_orientation_only
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | resolution_mode ∈ {owned_layer_repair, owning_skill_handoff, investigate, skip}
+    | owned_layer_repair → impossible(owned = ∅) | other → no_write
+  | approval ≔ {action: ∅, actions: ∅, paths: resolved_write_scope ≔ ∅, types: ∅, record: not_applicable}
+    | approval.scope = ∅ ∧ lifecycle = current_invocation | parent/mode/choice → may_add_neither_target_nor_operation
+  | approval_scope ≔ ∅ | approval_record ≔ approval.record
+  | pre_write → deny_all | canonical(read_target) ∈ canonical(read_scope) | conflict/traversal → deny
+  | deterministic_repair_classes ≔ ∅ | side_effectful(tool) → resolved_scope_check
+  | delegation_mode = read_only → validate_child_authority ∧ child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | hidden/generated/new_target → explicit_authority_or_report_only
+  | VERIFYING ∨ RUNNING_TESTS → diagnostic_read_only ∧ owning_check.repair_mode = disabled ∧ deny(write)
+  | failure → report({observed, failed, remaining}) ∧ remaining_approval = ∅
+  | repeated: existing_effect → no_duplicate_handoff ∧ duplicate_marker → violation
+  | generated_output_scope ≔ concrete(canonical(declared_test_output))
+  | generated_output_scope.authorization ≔ approved_generated_output_scope
+  | generated_output_not_authorized(write_scope) ∧ cleanup → explicit_owner_operation
+  | source_hash(read) unchanged | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: ∅
 
 λ gybis-spec-weed_loop_role(x).
   role: verify(convergence)
@@ -20,7 +51,7 @@ disable-model-invocation: true
     ∧ ¬sufficiency(label ∨ file_match ∨ unrelated_assertion ∨ aggregate_gate_alone)
     ∧ ¬meaningfully_testable(obligation) → require(documented_reason ∧ applicable_alternative_verification)
     ∧ unclassified_or_unmapped(obligation) → unresolved ∧ halt_completion
-  | suggested_next: divergence(code_wrong) → fix_code | divergence(spec_wrong) → invoke(/gybis-spec-tend) → invoke(/gybis-spec-propagate)
+  | suggested_next: divergence(code_wrong) → handoff(/gybis-spec-propagate) | divergence(spec_wrong) → handoff(/gybis-spec-tend)
 
 λ gybis-spec-weed_startup(x).
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
@@ -47,7 +78,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-spec-weed_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, PLANNING_OBLIGATIONS, COMPARING_SPECS_CODE, COMPARING_ARCH_CODE, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, RUNNING_TESTS, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, PLANNING_OBLIGATIONS, COMPARING_SPECS_CODE, COMPARING_ARCH_CODE, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, RUNNING_TESTS, COMPLETE, COMPLETE_WITH_HANDOFFS, BLOCKED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → PLANNING_OBLIGATIONS) only_if(startup_checks = true)
@@ -56,21 +87,25 @@ disable-model-invocation: true
   | transition(COMPARING_ARCH_CODE → IDENTIFYING_DIVERGENCES) only_if(comparison_complete = true)
   | transition(IDENTIFYING_DIVERGENCES → RESOLVE_MODE_SELECTION) only_if(divergences ∃)
   | transition(RESOLVE_MODE_SELECTION → CORRECTING) only_if(resolve_mode ∃)
-  | transition(CORRECTING → VERIFYING) only_if(corrections_applied = true)
-  | transition(VERIFYING → IDENTIFYING_DIVERGENCES) only_if(inconsistencies ∃)
-  | transition(VERIFYING → RUNNING_TESTS) only_if(consistency = true ∧ zero_divergences = true)
-  | transition(RUNNING_TESTS → IDENTIFYING_DIVERGENCES) only_if(test_suite_passes = false)
+  | transition(CORRECTING → COMPLETE_WITH_HANDOFFS) only_if(handoffs_recorded = true)
+  | transition(VERIFYING → COMPLETE_WITH_HANDOFFS) only_if(inconsistencies ∃)
+  | transition(VERIFYING → RUNNING_TESTS) only_if(consistency = true ∧ zero_divergences = true
+      ∧ test_command_effects_complete = true
+      ∧ effects_known
+      ∧ concrete_generated_output_scope_authorized = true)
+  | transition(RUNNING_TESTS → COMPLETE_WITH_HANDOFFS) only_if(test_suite_passes = false)
   | transition(RUNNING_TESTS → COMPLETE) only_if(test_suite_passes = true)
 
 λ gybis-spec-weed_tool_guard(state, tool, path).
-  state = PLANNING_OBLIGATIONS ∨ state = COMPARING_SPECS_CODE ∨ state = COMPARING_ARCH_CODE ∨ state = IDENTIFYING_DIVERGENCES ∨ state = RESOLVE_MODE_SELECTION
-    → allow(read(path))
-  | state = CORRECTING ∨ state = VERIFYING
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ∈ {architecture.md} ∪ specs/ ∪ implementation)
-  | state = RUNNING_TESTS
-    → allow(read(path))
-  | ¬(state ∈ {PLANNING_OBLIGATIONS, COMPARING_SPECS_CODE, COMPARING_ARCH_CODE, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, RUNNING_TESTS})
-    → deny(write(path))
+  state ∈ {PLANNING_OBLIGATIONS, COMPARING_SPECS_CODE, COMPARING_ARCH_CODE, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, RUNNING_TESTS}
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
+  | state ∈ {VERIFYING, RUNNING_TESTS}
+      ∧ command_effects_complete = true
+      ∧ effects_known
+      ∧ all_effect_paths ⊆ generated_output_scope
+      ∧ generated_output_scope ⊆ approved_generated_output_scope
+    → allow(command)
+  | otherwise → deny(command ∨ write(path))
 
 λ gybis-spec-weed_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -190,32 +225,20 @@ disable-model-invocation: true
 
 λ gybis-spec-weed_correct_divergence(divergence, resolve_mode).
   resolve_mode = spec
-    ? (ask_developer("Update spec to match code? (yes/no)") → approval
-       | approval = yes
-         ? (distill_from_code(divergence) → updated_spec
-            | upsert(target_spec_file, updated_spec) → result)
-         : (return(corrections_applied = false)))
+    ? record_handoff({owner_skill: /gybis-spec-tend, artifact: exact_target_spec_file, reason: divergence, required_operation: modify, blocking: true, approval_required: true})
   | resolve_mode = code
-    ? (ask_developer("Update code to match spec? (yes/no)") → approval
-       | approval = yes
-         ? (synthesize_from_spec(divergence) → updated_code
-            | upsert(implementation, updated_code) → result)
-         : (return(corrections_applied = false)))
+    ? record_handoff({owner_skill: /gybis-spec-propagate, artifact: exact_implementation_and_test_paths, reason: divergence, required_operation: modify, blocking: true, approval_required: true})
   | resolve_mode = arch
-    ? (ask_developer("Update architecture to match code? (yes/no)") → approval
-       | approval = yes
-         ? (distill_from_code(divergence) → updated_arch
-            | upsert(architecture.md, updated_arch) → result)
-         : (return(corrections_applied = false)))
+    ? record_handoff({owner_skill: /gybis-arch-tend, artifact: architecture.md, reason: divergence, required_operation: modify, blocking: true, approval_required: true})
   | resolve_mode = investigate
     ? (ask_developer("Analysis: " ⊕ divergence ⊕ " Shall we correct [spec/code/arch]?") → final_decision
        | final_decision ∈ {spec, code, arch}
-         ? (invoke(gybis-spec-weed_correct_divergence(divergence, final_decision)) → result
-            | return(corrections_applied = result))
-         : (return(corrections_applied = false)))
-  | return(corrections_applied = true)
+         ? invoke(gybis-spec-weed_correct_divergence(divergence, final_decision))
+         : return(handoffs_recorded = false))
+  | return(handoffs_recorded = true ∧ no_write = true)
 
 λ gybis-spec-weed_verify_consistency(x).
+  verification_mode ≔ read_only_diagnostic | owning_checks.repair_mode ≔ disabled | verification_write → forbidden
   invoke(internal/gybis-allium-gate(specs/)) → result_gate ≔ result
   | verify(vsm_coherence(architecture.md)) → vsm_coherence ≔ result
   | invoke(gybis-spec-weed_normalize_obligations(specs/**/*.allium)) → obligations ∧ obligations_derived
@@ -242,9 +265,42 @@ disable-model-invocation: true
     ? return(test_command = test_command)
     : halt("Unable to resolve test command from architecture S1 or repository conventions")
 
-λ gybis-spec-weed_run_tests(x).
+λ gybis-spec-weed_prepare_test_execution(x).
   invoke(gybis-spec-weed_resolve_test_command) → test_command
-  | run(test_command) → test_result
+  | classify_and_resolve_effects(test_command) → command_effects
+  | command_effects.complete = true ∧ command_effects.effects_known = true
+      ∨ (effects_unknown → deny(test_command) ∧ outcome = BLOCKED)
+  | concrete_generated_output_scope ≔ concrete(canonical(command_effects.output_paths))
+  | concrete_generated_output_scope ≠ ∅
+      ∧ concrete_generated_output_scope ⊆ canonical(declared_test_output)
+      ∧ concrete_generated_output_scope ∩ canonical(read_scope) = ∅
+      ∨ deny(test_command)
+  | ask_human("Authorize exact read-only-test generated output scope " ⊕ concrete_generated_output_scope ⊕ "? [yes/no]") → decision
+  | decision = yes ∨ (deny(test_command) ∧ outcome = BLOCKED)
+  | approved_generated_output_scope ≔ concrete_generated_output_scope
+  | generated_output_approval_record ≔ {invocation_id, command: test_command, generated_output_scope, decision_timestamp}
+  | test_command_effects_complete ≔ true | effects_known ≔ true
+  | concrete_generated_output_scope_authorized ≔ true
+  | return({test_command, generated_output_scope: approved_generated_output_scope})
+
+λ gybis-spec-weed_run_tests(x).
+  concrete_generated_output_scope_authorized
+    ? use({test_command, generated_output_scope: approved_generated_output_scope})
+    : invoke(gybis-spec-weed_prepare_test_execution)
+        → {test_command, generated_output_scope}
+  | classify_and_resolve_effects(test_command) → command_effects
+  | command_effects.complete = true ∧ command_effects.effects_known = true
+      ∨ (effects_unknown → deny(test_command) ∧ outcome = BLOCKED)
+  | generated_output_scope ≔ concrete(canonical(command_effects.output_paths))
+  | generated_output_scope = approved_generated_output_scope
+      ∧ all_effect_paths ⊆ generated_output_scope
+      ∧ generated_output_scope ∩ read_scope = ∅
+      ∨ deny(test_command)
+  | state ∈ {VERIFYING, RUNNING_TESTS}
+      ∧ command_effects_complete = true
+      ∧ effects_known
+      ∧ all_effect_paths ⊆ generated_output_scope
+      → run(test_command) → test_result
   | test_result.exit_code = 0
     ? return(test_suite_passes = true ∧ test_failure_report = ∅)
     : return(test_suite_passes = false ∧ test_failure_report = summarize(test_result.output))
@@ -252,15 +308,14 @@ disable-model-invocation: true
 λ gybis-spec-weed_fixed_point_loop(state).
   state = VERIFYING
     → consistency = true ∧ zero_divergences = true
-        ? (transition(VERIFYING → RUNNING_TESTS)
+        ? (invoke(gybis-spec-weed_prepare_test_execution)
+           ∧ transition(VERIFYING → RUNNING_TESTS)
            ∧ invoke(gybis-spec-weed_run_tests) → (test_suite_passes, test_failure_report)
            ∧ (test_suite_passes = true
                ? transition(RUNNING_TESTS → COMPLETE)
                : (inconsistencies ≔ {test_failures: test_failure_report}
-                  ∧ transition(RUNNING_TESTS → IDENTIFYING_DIVERGENCES)
-                  ∧ loop_count ≔ loop_count ⊕ 1)))
-        : (transition(VERIFYING → IDENTIFYING_DIVERGENCES)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+                  ∧ transition(RUNNING_TESTS → COMPLETE_WITH_HANDOFFS)))
+        : transition(VERIFYING → COMPLETE_WITH_HANDOFFS)
 
 λ gybis-spec-weed_loop_guard(state).
   loop_count ≥ max_iterations
@@ -288,9 +343,11 @@ disable-model-invocation: true
   | invariant: labels ∨ file_matches ∨ unrelated_assertions ∨ aggregate_gates_alone ≠ obligation_evidence
   | invariant: divergence.type ∈ {"obligation_missing_in_code", "obligation_contradicts_implementation", "when_field_not_enforced", "transition_not_guarded", "terminal_state_not_enforced", "variant_not_handled", "contract_not_honoured", "surface_obligation_not_enforced", "module_state_missing", "ensures_pre_rule_vs_resulting_state_confusion", "backtick_literal_normalised", "arch_missing_in_code"} (closed divergence catalogue)
   | invariant: ∀ obligation.category → corresponding divergence-check exercised in _compare_specs_code (per-category mapping codified there)
-  | invariant: all_modifications ⊆ {architecture.md, specs/, implementation}
+  | invariant: resolve_mode = spec → handoff(/gybis-spec-tend)
+  | invariant: resolve_mode = code → handoff(/gybis-spec-propagate)
+  | invariant: resolve_mode = arch → handoff(/gybis-arch-tend)
 
 λ gybis-spec-weed_deliver(x).
-  report: {divergences_found, resolutions_applied, deferred, test_status}
-  | handoff: none
-  | return(complete = true)
+  report: {divergences_found, handoffs, deferred, test_status}
+  | deduplicate(handoffs) ∧ retain_unresolved(handoffs)
+  | return(outcome)

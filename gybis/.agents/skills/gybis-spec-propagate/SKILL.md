@@ -9,8 +9,47 @@ disable-model-invocation: true
   purpose: Propagate architecture and specifications to implementation and test suite
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
   | output: Implementation code and test suite generated, consistent, passing, and supported by complete obligation evidence
-  | interaction: autonomous
+  | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ obligation_evidence_complete = true
+
+λ gybis-spec-propagate_authority(x).
+  scope ≔ {source: architecture.md ∪ concrete(scope_files), target: approved_s1_implementation_paths ∪ approved_s1_test_paths,
+    owned: target, create: resolved_approved_absent_targets, modify: resolved_approved_existing_targets,
+    delete: ∅, rename: ∅, generated: declared_build_and_test_output, delivery: ∅}
+  | source_scope ≔ scope.source | input_scope ≔ source_scope | target_scope ≔ scope.target | owned_artifacts ≔ target_scope
+  | read_scope ≔ source_scope ∪ canonical(resolve_existing(target_scope)) | create_scope ≔ scope.create | modify_scope ≔ scope.modify
+  | delete_scope ≔ rename_scope ≔ ∅ | write_scope ≔ create_scope ∪ modify_scope | canonical_write_scope ≔ canonical(write_scope)
+  | source_write_scope ≔ ∅ ∧ unapproved_target ≔ unchanged ∧ cross_layer_write ≔ forbidden
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval ≔ {action: {owner: /gybis-spec-propagate, operation, source, target, expected_effect},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(target, scope_files, tests, implementation, snapshot_at_planning),
+    types: operation_types, source_snapshot: source_snapshot_at_planning,
+    record: {invocation_id, approved_actions, resolved_paths, operation_types, source_snapshot: source_snapshot_at_planning, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target, source)
+  | approval.scope = approval.paths ∧ lifecycle = current_invocation | interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: operation ∈ {create, modify} ∧ target ↦ declared_implementation_or_test_pattern
+    ∧ (operation = create → target_absent)
+    ∧ (operation = modify → target_was_read(current_invocation) ∧ target_snapshot_matches_approved_snapshot
+       ∧ exact_approved_effect_application(target) ∧ ¬opaque_overwrite)
+    ∧ canonical(target) ∈ canonical(resolved_write_scope)
+    ∧ source_snapshot_matches_approved_snapshot ∧ target_snapshot_matches_approved_snapshot
+    | undeclared/conflict/traversal/unapproved_effect → deny
+  | deterministic_repair_classes ≔ ∅ | side_effectful(tool) → resolved_scope_check | read_only_label ≠ read_only_evidence
+  | delegate/read_only_child → validate_child_authority ∧ child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | parent_approval → may_narrow_only | hidden/generated/new_target → explicit_authority_or_stop
+  | VERIFYING ∨ RUNNING_TESTS → diagnostic_read_only ∧ owning_check.repair_mode = disabled ∧ deny(write)
+  | failure → report({applied, failed, remaining}) ∧ reverify(applied) ∧ remaining_approval = ∅
+  | repeated: effect_satisfied → no_write ∧ semantic_duplicate/marker → violation
+  | generated_output_scope ≔ concrete(canonical(declared_build_and_test_output))
+  | generated_output_scope.authorization ≔ approved_generated_output_scope
+  | generated_output_not_authorized(source_write_scope) ∧ cleanup → explicit_operation
+  | source_hash(source) unchanged | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap ≔ {owner: /gybis-spec-propagate, target: exact_absent_target, operation: create_only, ownership_after: target_owner}
 
 λ gybis-spec-propagate_loop_role(x).
   role: take_action(spec_to_tests)
@@ -52,16 +91,16 @@ disable-model-invocation: true
   | transition(INIT → STARTUP_CHECKS)
 
 λ gybis-spec-propagate_mode(m).
-  m ∈ {autonomous}
-  | default: autonomous
-  | mode_autonomous: AI generates implementation without human intervention
+  m ∈ {interactive}
+  | default: interactive
+  | mode_interactive: exact implementation and test target plans require human approval
 
 λ gybis-spec-propagate_mode_gate(state, mode).
-  state = INIT ∧ mode ∈ {autonomous} → transition(INIT → MODE_SELECTED)
-  | ¬(state = INIT) ∨ ¬(mode ∈ {autonomous}) → halt("Invalid mode selection")
+  state = INIT ∧ mode ∈ {interactive} → transition(INIT → MODE_SELECTED)
+  | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-spec-propagate_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, READING_SPECS, PLANNING_OBLIGATIONS, SYNTHESIZING_CODE, VERIFYING, RUNNING_TESTS, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, READING_SPECS, PLANNING_OBLIGATIONS, SYNTHESIZING_CODE, VERIFYING, RUNNING_TESTS, APPROVAL_REQUIRED, COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → READING_ARCH) only_if(startup_checks = true)
@@ -69,20 +108,44 @@ disable-model-invocation: true
   | transition(READING_SPECS → PLANNING_OBLIGATIONS) only_if(specifications ∃)
   | transition(PLANNING_OBLIGATIONS → SYNTHESIZING_CODE) only_if(obligations ∃)
   | transition(SYNTHESIZING_CODE → VERIFYING) only_if(code_generated = true)
-  | transition(VERIFYING → RUNNING_TESTS) only_if(verification = true)
-  | transition(VERIFYING → SYNTHESIZING_CODE) only_if(verification = false)
+  | transition(VERIFYING → RUNNING_TESTS) only_if(verification = true
+      ∧ test_command_effects_complete = true
+      ∧ effects_known
+      ∧ concrete_generated_output_scope_authorized = true)
+  | transition(VERIFYING → APPROVAL_REQUIRED) only_if(verification = false)
+      ∧ clear(human_approved, target_plan_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
   | transition(RUNNING_TESTS → COMPLETE) only_if(test_suite_passes = true)
-  | transition(RUNNING_TESTS → SYNTHESIZING_CODE) only_if(test_suite_passes = false)
+  | transition(RUNNING_TESTS → APPROVAL_REQUIRED) only_if(test_suite_passes = false)
+      ∧ clear(human_approved, target_plan_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+  | transition(APPROVAL_REQUIRED → PLANNING_OBLIGATIONS) only_if(fresh_correction_plan ∃)
+  | transition(APPROVAL_REQUIRED → COMPLETE_WITH_HANDOFFS) only_if(owner_handoff)
+  | transition(APPROVAL_REQUIRED → BLOCKED) only_if(no_new_plan ∨ unresolved_failure)
+  | transition(APPROVAL_REQUIRED → HALTED) only_if(unsafe_failure)
 
 λ gybis-spec-propagate_tool_guard(state, tool, path).
   state = READING_ARCH ∨ state = READING_SPECS ∨ state = PLANNING_OBLIGATIONS
-    → allow(read(path))
-  | state = SYNTHESIZING_CODE ∨ state = VERIFYING
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ⊆ {src/, lib/, tests/})
-  | state = RUNNING_TESTS
-    → allow(read(path))
-  | ¬(state ∈ {READING_ARCH, READING_SPECS, PLANNING_OBLIGATIONS, SYNTHESIZING_CODE, VERIFYING, RUNNING_TESTS})
-    → deny(write(path))
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
+  | state = SYNTHESIZING_CODE
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ target_plan_approved = true
+      ∧ action ∈ approved_actions
+      ∧ action.operation ∈ {create, modify}
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ canonical_path(path) ∈ target_scope
+      ∧ action.target = canonical_path(path)
+      ∧ source_snapshot_matches_approved_snapshot
+      ∧ target_snapshot_matches_approved_snapshot
+    → allow(action.operation, path)
+  | state ∈ {VERIFYING, RUNNING_TESTS}
+      → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
+      | allow(command) only_if(command_effects_complete = true
+          ∧ effects_known
+          ∧ all_effect_paths ⊆ generated_output_scope
+          ∧ generated_output_scope ⊆ approved_generated_output_scope)
+      | otherwise → deny(command ∨ write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-spec-propagate_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -309,17 +372,43 @@ disable-model-invocation: true
   | return(implementation_code = structured_implementation, test_suite = test_suite, evidence_registry = evidence_registry)
 
 λ gybis-spec-propagate_write_implementation(implementation_code, test_suite).
+  invoke(resolve_s1_declared_paths(architecture_context, implementation_code, test_suite)) → exact_target_plan
+  | exact_target_plan ⊆ target_scope ∧ exact_target_plan = resolve_canonical_exact_files(exact_target_plan)
+  | ∀ action ∈ exact_target_plan.actions:
+      action.operation = modify
+        ? (read(action.target) → existing_target_content
+           | action.approved_existing_snapshot ≔ snapshot(existing_target_content)
+           | action.expected_effect ≔ exact_nonopaque_patch(existing_target_content, action.payload))
+        : true
+  | source_snapshot_at_planning ≔ snapshot(source_scope)
+  | ask_developer("Approve exact implementation/test targets, operations, and effects for this invocation? " ⊕ exact_target_plan) → approval
+  | approval = yes ∨ transition(SYNTHESIZING_CODE → APPROVAL_DECLINED)
+  | human_approved ≔ true
+  | approved_actions ≔ exact_target_plan.actions
+  | resolved_write_scope ≔ concrete_paths(exact_target_plan.paths)
+  | approval_scope ≔ resolved_write_scope
+  | target_plan_approved ≔ true
+  | approval_record ≔ record(invocation_id, approved_actions, resolved_write_scope, exact_target_plan.operation_types, source_snapshot_at_planning, decision_timestamp)
   organize(implementation_code) → grouped_by_module
   | ∀ module ∈ grouped_by_module:
-    determine_path(module, architecture_context) → target_path
-    | write(target_path, module) → upsert
+    resolve_preapproved_path(module, exact_target_plan) → target_path
+    | action ≔ exact_action(target_path)
+    | source_snapshot_matches_approved_snapshot ∧ target_snapshot_matches_approved_snapshot
+    | action.operation = create
+        ? create(target_path, module)
+        : apply_exact_patch(target_path, action.expected_effect)
   | organize(test_suite) → grouped_tests_by_module
   | ∀ test_module ∈ grouped_tests_by_module:
-    determine_path(test_module, architecture_context) → test_path
-    | write(test_path, test_module) → upsert
+    resolve_preapproved_path(test_module, exact_target_plan) → test_path
+    | action ≔ exact_action(test_path)
+    | source_snapshot_matches_approved_snapshot ∧ target_snapshot_matches_approved_snapshot
+    | action.operation = create
+        ? create(test_path, test_module)
+        : apply_exact_patch(test_path, action.expected_effect)
   | return(code_generated = true)
 
 λ gybis-spec-propagate_verify_implementation(architecture_context, specifications, obligations, test_suite, evidence_registry).
+  verification_mode ≔ read_only_diagnostic | verification_write → forbidden
   verify(code_conforms_to(specifications)) → conformance_check ≔ result
   | verify(code_respects_architecture(architecture_context)) → architecture_check ≔ result
   | verify(code_respects_paradigm_preference(architecture_context.paradigm_preference)) → paradigm_check ≔ result
@@ -350,9 +439,43 @@ disable-model-invocation: true
     ? return(test_command = test_command)
     : halt("Unable to resolve test command from architecture S1 or repository conventions")
 
-λ gybis-spec-propagate_run_tests(architecture_context).
+λ gybis-spec-propagate_prepare_test_execution(architecture_context).
   invoke(gybis-spec-propagate_resolve_test_command(architecture_context)) → test_command
-  | run(test_command) → test_result
+  | classify_and_resolve_effects(test_command) → command_effects
+  | command_effects.complete = true ∧ command_effects.effects_known = true
+      ∨ (effects_unknown → deny(test_command) ∧ transition(VERIFYING → APPROVAL_REQUIRED))
+  | concrete_generated_output_scope ≔ concrete(canonical(command_effects.output_paths))
+  | concrete_generated_output_scope ≠ ∅
+      ∧ concrete_generated_output_scope ⊆ canonical(declared_build_and_test_output)
+      ∧ concrete_generated_output_scope ∩ (canonical(source_scope) ∪ canonical(target_scope)) = ∅
+      ∨ deny(test_command)
+  | ask_human("Authorize exact read-only-test generated output scope " ⊕ concrete_generated_output_scope ⊕ "? [yes/no]") → decision
+  | decision = yes ∨ (deny(test_command) ∧ transition(VERIFYING → APPROVAL_REQUIRED))
+  | approved_generated_output_scope ≔ concrete_generated_output_scope
+  | generated_output_approval_record ≔ {invocation_id, command: test_command, generated_output_scope, decision_timestamp}
+  | test_command_effects_complete ≔ true | effects_known ≔ true
+  | concrete_generated_output_scope_authorized ≔ true
+  | return({test_command, generated_output_scope: approved_generated_output_scope})
+
+λ gybis-spec-propagate_run_tests(architecture_context).
+  concrete_generated_output_scope_authorized
+    ? use({test_command, generated_output_scope: approved_generated_output_scope})
+    : invoke(gybis-spec-propagate_prepare_test_execution(architecture_context))
+        → {test_command, generated_output_scope}
+  | classify_and_resolve_effects(test_command) → command_effects
+  | command_effects.complete = true ∧ command_effects.effects_known = true
+      ∨ (effects_unknown → deny(test_command) ∧ transition(RUNNING_TESTS → APPROVAL_REQUIRED)
+          ∧ clear(human_approved, target_plan_approved, approved_actions, approval_record, approval_scope, resolved_write_scope))
+  | generated_output_scope ≔ concrete(canonical(command_effects.output_paths))
+  | generated_output_scope = approved_generated_output_scope
+      ∧ all_effect_paths ⊆ generated_output_scope
+      ∧ generated_output_scope ∩ (source_scope ∪ target_scope) = ∅
+      ∨ deny(test_command)
+  | state ∈ {VERIFYING, RUNNING_TESTS}
+      ∧ command_effects_complete = true
+      ∧ effects_known
+      ∧ all_effect_paths ⊆ generated_output_scope
+      → run(test_command) → test_result
   | test_result.exit_code = 0
     ? return(test_suite_passes = true ∧ test_failure_report = ∅)
     : return(test_suite_passes = false ∧ test_failure_report = summarize(test_result.output))
@@ -370,14 +493,20 @@ disable-model-invocation: true
   | invoke(gybis-spec-propagate_verify_implementation(architecture_context, specifications, obligations, test_suite, evidence_registry)) → verification
   | include(orientation_output: architecture_context.orientation_guidance)
   | verification = true
-    ? (transition(VERIFYING → RUNNING_TESTS)
+    ? (invoke(gybis-spec-propagate_prepare_test_execution(architecture_context))
+       | transition(VERIFYING → RUNNING_TESTS)
        | invoke(gybis-spec-propagate_run_tests(architecture_context)) → (test_suite_passes, test_failure_report)
        | test_suite_passes = true
          ? transition(RUNNING_TESTS → COMPLETE)
          : (report("Tests failed during propagation: " ⊕ test_failure_report)
-            ∧ re_synthesize_implementation
-            ∧ transition(RUNNING_TESTS → SYNTHESIZING_CODE)))
-    : (re_synthesize_implementation ∧ transition(VERIFYING → SYNTHESIZING_CODE))
+            ∧ clear(human_approved, target_plan_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+            ∧ transition(RUNNING_TESTS → APPROVAL_REQUIRED)
+            ∧ report(applied_targets, failed_action, remaining_actions)
+            ∧ remaining_approval = ∅))
+    : (report(new_findings)
+       ∧ clear(human_approved, target_plan_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+       ∧ transition(VERIFYING → APPROVAL_REQUIRED)
+       ∧ new_correction → separate_authority_and_approval)
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
 
 λ gybis-spec-propagate_loop_guard(state).
@@ -407,7 +536,8 @@ disable-model-invocation: true
 
 λ gybis-spec-propagate_regression_contract(x).
   invariant: architecture.md ∃ ∧ scope_files ∃ ∧ scope_files ⊆ specs/**/*.allium ∧ ¬modify(architecture.md ∨ specs/**/*.allium) throughout
-  | invariant: implementation ¬∃ at INIT ∧ ∃ ∧ consistent_with(specs, arch) at completion
+  | invariant: absent approved target at INIT → created target at completion
+  | invariant: existing approved target at INIT → exact snapshot → approved modify only → consistent_with(specs, arch) at completion
   | invariant: ∀ active_behavioral_obligation ∈ obligations, ∃ relevant(concrete_verification_artifact ∧ specific_assertion_or_observation) at completion
   | invariant: ∀ documented_nonapplicability, reason ∧ applicable_alternative_verification ∃ at completion
   | invariant: ∀ unclassified_or_unmapped_obligation, completion = blocked
@@ -415,7 +545,7 @@ disable-model-invocation: true
 λ gybis-spec-propagate_deliver(x).
   report: {obligations_total, evidence_mappings, documented_nonapplicability, unresolved_obligations, implementation_status}
   | handoff: run /gybis-spec-weed to verify spec-code alignment
-  | return(complete = true)
+  | return(outcome)
   | invariant: ∀ active_behavioral_obligation ∈ obligations, evidence_mapping ∨ documented_nonapplicability_with_alternative_verification at completion
   | invariant: ∀ evidence_mapping, artifact_and_specific_assertion_or_observation_relevant_to(obligation) at completion
   | invariant: unresolved_obligations = ∅ at completion

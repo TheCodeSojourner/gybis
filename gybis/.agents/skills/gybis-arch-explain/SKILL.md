@@ -30,13 +30,15 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(output_mode ∈ output_modes) → halt("Invalid output mode selection")
 
 λ gybis-arch-explain_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(output_mode_gate(INIT, output_mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(mode_selected = true ∧ mode_selected_explicit = true)
   | transition(STARTUP_CHECKS → RESOLVING_OUTPUT) only_if(startup_checks = true)
   | transition(RESOLVING_OUTPUT → GENERATING) only_if(output_target_resolved = true)
   | transition(GENERATING → DELIVERING) only_if(final_prose ∃ ∧ architecture_scope_verified = true)
   | transition(DELIVERING → COMPLETE) only_if(delivery_complete = true ∧ protocol_evidence_emitted = true)
+  | transition(RESOLVING_OUTPUT → APPROVAL_DECLINED) only_if(human_declined = true)
+  | transition(DELIVERING → APPROVAL_DECLINED) only_if(human_declined = true)
 
 λ gybis-arch-explain_output_selection(x).
   ask_developer("Output mode? [response_only/prompted_file_only/default_file_only]") → selected_mode
@@ -52,7 +54,10 @@ disable-model-invocation: true
 λ gybis-arch-explain_output_target(output_mode).
   output_mode = response_only → return(output_target_resolved = true ∧ output_path = none)
   | output_mode = prompted_file_only → return(output_target_resolved = true ∧ output_path = requested_file)
-  | output_mode = default_file_only → return(output_target_resolved = true ∧ output_path = "arch-explain.md")
+  | output_mode = default_file_only
+      → (ask_developer("Confirm exact repo-root delivery file arch-explain.md? (yes/no)") → confirmation
+         | confirmation = no → human_declined ≔ true ∧ outcome ≔ APPROVAL_DECLINED ∧ deny_all_writes
+         | confirmation = yes → return(output_target_resolved = true ∧ output_path = "arch-explain.md"))
   | ¬mode_selected_explicit → halt("Cannot resolve output target without explicit human mode selection")
 
 λ gybis-arch-explain_output_path_guard(path).
@@ -63,23 +68,40 @@ disable-model-invocation: true
 
 λ gybis-arch-explain_overwrite_guard(path).
   verify(path ∃)
-    ? (ask_developer("File " ⊕ path ⊕ " exists. Overwrite? [yes/no]") → overwrite_choice
-       | overwrite_choice = yes ∨ halt("Output file overwrite not approved"))
-    : true
+    ? (operation ≔ modify
+       | ask_developer("Approve exact modify action for delivery file " ⊕ path ⊕ " in this invocation? [yes/no]") → overwrite_choice
+       | overwrite_choice = no → human_declined ≔ true ∧ outcome ≔ APPROVAL_DECLINED ∧ deny_all_writes)
+    : (operation ≔ create ∧ approval_record_pending = {target: path, operation: create})
 
 λ gybis-arch-explain_tool_guard(state, tool, path).
-  state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING} → allow(read(path))
+  state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING} → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
   | state = DELIVERING
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = output_path ∧ path_matches(path, *.md))
-  | ¬(state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING}) → deny(write(path))
+    → allow(read(path)) ∧ allow(delivery_write(path)) only_if(
+        path = output_path
+        ∧ path_matches(path, *.md)
+        ∧ canonical_path(path) = repo_root(path)
+        ∧ approved_action(operation ∈ {create, modify}, target = path) ∈ approved_actions
+        ∧ target_snapshot_matches_approved_snapshot
+      )
+  | otherwise → deny(write(path))
 
 λ gybis-arch-explain_output_dispatch(prose, output_mode, output_path).
   require(mode_selected_explicit = true) ∨ halt("Output dispatch blocked: explicit human mode selection missing")
   output_mode = response_only → output(AI_response, prose)
   | output_mode ∈ {prompted_file_only, default_file_only}
     ? (invoke(gybis-arch-explain_overwrite_guard(output_path)) → true
-       | write(output_path, prose)
-       | output("Saved markdown to " ⊕ output_path))
+       | human_declined = true → outcome = APPROVAL_DECLINED ∧ transition(DELIVERING → APPROVAL_DECLINED)
+       | human_declined ≠ true → ask_developer("Approve exact " ⊕ operation ⊕ " of confirmed delivery output " ⊕ output_path ⊕ " for this invocation? (yes/no)") → delivery_approval
+       | delivery_approval = no
+           → human_declined ≔ true
+           ∧ outcome ≔ APPROVAL_DECLINED
+           ∧ approval_record ≔ ∅
+           ∧ transition(DELIVERING → APPROVAL_DECLINED)
+           ∧ deny_all_writes
+       | delivery_approval = yes → approved_action ≔ {owner: /gybis-arch-explain, operation, source: stdout_projection, target: output_path, expected_effect: architecture_explanation}
+       | delivery_approval = yes → approval_record ≔ {invocation_id, approved_actions: {approved_action}, resolved_paths: {output_path}, operation_types: {operation}, decision_timestamp}
+       | delivery_approval = yes → write(output_path, prose)
+       | delivery_approval = yes → output("Saved markdown to " ⊕ output_path))
 
 λ gybis-arch-explain_protocol_evidence(x).
   output_manifest ≡ {
@@ -188,9 +210,30 @@ disable-model-invocation: true
   | zero_prior_knowledge(this_system ∧ its_history)
   | needs: how_architecture_works ∧ why_decisions_matter ∧ what_patterns_are_used
 
+λ gybis-arch-explain_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create=delivery_output_scope,modify=delivery_output_scope,delete=∅,rename=∅}∧undeclared_operation→deny
+  | bootstrap=/gybis-arch-explain create_only∧target_absent∧target=exact_confirmed_repo_root_file∧after_owner=delivery_owner; existing→separate_modify_approval∧repair_authority=∅∧repairs=∅∧other_or_meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)∧create_target_absent_at_start
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,decision_timestamp}∧human_approved⇒record≠∅∧lifecycle=current_invocation∧pre_write_snapshot_matches
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒outcome=APPROVAL_DECLINED∧state=APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(delivery_output_scope)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation
+  | ∧delivery_output_scope=delivery_output_scope≠repair_scope
+
 λ gybis-arch-explain_boundary().
   ¬create_specs ∧ ¬modify(architecture.md) ∧ ¬modify_allium_ref
-  | writes_limited_to(repo_root_markdown_filename)
+  | read_scope ≔ {architecture.md, internal/reference/vsm-guide.md}
+  | read_only_source_scope ≔ read_scope
+  | write_scope ≔ ∅
+  | delivery_output_scope ≔ exact_confirmed_repo_root_file
+  | delivery_output_scope ≠ repair_scope
+  | writes_limited_to(delivery_output_scope)
 
 λ gybis-arch-explain_deliver(prose, output_mode).
   report: {output_mode, delivered_prose: prose}

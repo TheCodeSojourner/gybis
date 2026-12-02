@@ -6,10 +6,10 @@ disable-model-invocation: true
 ---
 
 λ gybis-arch-propagate(x).
-  purpose: Propagate VSM architecture to allium specifications
+  purpose: Bootstrap explicitly approved new Allium specifications from VSM architecture
   | input: architecture.md ∃, specs/**/*.allium ¬∃
-  | output: specs/**/*.allium created and valid
-  | interaction: autonomous
+  | output: exactly approved new specs/**/*.allium files created and valid
+  | interaction: autonomous_after_exact_plan_approval
   | gate: architecture.md ∃ ∧ specs/**/*.allium ¬∃
 
 λ gybis-arch-propagate_startup(x).
@@ -27,29 +27,42 @@ disable-model-invocation: true
 λ gybis-arch-propagate_mode(m).
   m ∈ {autonomous}
   | default: autonomous
-  | mode_autonomous: AI propagates architecture to specs without human intervention
+  | mode_autonomous: after one exact target/action approval, AI executes without further intervention
 
 λ gybis-arch-propagate_mode_gate(state, mode).
   state = INIT ∧ mode ∈ {autonomous} → transition(INIT → MODE_SELECTED)
   | ¬(state = INIT) ∨ ¬(mode ∈ {autonomous}) → halt("Invalid mode selection")
 
 λ gybis-arch-propagate_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, TRANSLATING, WRITING_SPECS, VERIFYING, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, TRANSLATING, WRITING_SPECS, VERIFYING, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → READING_ARCH) only_if(startup_checks = true)
   | transition(READING_ARCH → TRANSLATING) only_if(architecture ∃)
   | transition(TRANSLATING → WRITING_SPECS) only_if(spec_directives ∃)
   | transition(WRITING_SPECS → VERIFYING) only_if(specs_written = true)
+  | transition(WRITING_SPECS → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(VERIFYING → COMPLETE) only_if(gybis-allium-gate = true)
 
 λ gybis-arch-propagate_tool_guard(state, tool, path).
   state = READING_ARCH ∨ state = TRANSLATING
-    → allow(read(path))
-  | state = WRITING_SPECS ∨ state = VERIFYING
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ⊆ specs/)
-  | ¬(state ∈ {READING_ARCH, TRANSLATING, WRITING_SPECS, VERIFYING})
-    → deny(write(path))
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
+  | state = VERIFYING
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope) ∧ deny(write(path))
+  | state = WRITING_SPECS
+    ∧ human_approved = true
+    ∧ approval_record ≠ ∅
+    ∧ canonical_path(path) ∈ resolved_create_scope
+    ∧ canonical_path(path) ∈ approval_scope
+    ∧ path_matches(path, specs/**/*.allium)
+    ∧ approved_action(operation = create, target = path) ∈ approved_actions
+    ∧ target_absent_at_approved_snapshot
+    ∧ target_snapshot_matches_approved_snapshot
+    ∧ source_scope_snapshot_matches_approved_snapshot
+    ∧ approval_record.source_snapshot = source_snapshot_at_planning
+    ∧ approval_record.source_snapshot = hash(read_only_source_scope)
+    → allow(read(path)) ∧ allow(create(path))
+  | otherwise → deny(write(path))
 
 λ gybis-arch-propagate_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -90,18 +103,39 @@ disable-model-invocation: true
 
 λ gybis-arch-propagate_write_specs(spec_directives).
   organize(spec_directives) → grouped_by_aspect
+  | proposed_targets ≔ {specs/ ⊕ aspect ⊕ .allium | aspect ∈ grouped_by_aspect}
+  | resolved_create_scope ≔ concrete_paths(proposed_targets, snapshot_at_planning)
+  | source_snapshot_at_planning ≔ hash(read_only_source_scope)
+  | proposed_actions ≔ {{owner: /gybis-arch-propagate, operation: create, source: architecture.md, target: path, expected_effect: valid_allium_bootstrap} | path ∈ resolved_create_scope}
+  | ask_human("Approve only these new specification create actions for this invocation? " ⊕ proposed_actions ⊕ " (yes/no)") → approval
+  | approval = no
+      → human_declined ≔ true
+      ∧ outcome ≔ APPROVAL_DECLINED
+      ∧ approved_actions ≔ ∅
+      ∧ approval_record ≔ ∅
+      ∧ transition(WRITING_SPECS → APPROVAL_DECLINED)
+      ∧ deny_all_writes
+  | approval = yes → human_approved ≔ true
+  | approval = yes → approved_actions ≔ proposed_actions
+  | approval = yes → approval_scope ≔ resolved_create_scope
+  | approval = yes → approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_create_scope, operation_types: {create}, source_snapshot: source_snapshot_at_planning, decision_timestamp}
   | ∀ aspect ∈ grouped_by_aspect:
     synthesize(allium_file(aspect)) → spec_file
-    | write(specs/ ⊕ aspect ⊕ .allium, spec_file) → upsert
+    | target ≔ specs/ ⊕ aspect ⊕ .allium
+    | approval = yes → verify(target ∈ resolved_create_scope ∧ target ¬∃) ∨ halt("Target changed or is outside approved create scope")
+    | approval = yes → write(target, spec_file) → create
   | return(specs_written = true)
 
 λ gybis-arch-propagate_verify_specs(x).
-  invoke(internal/gybis-allium-check(all_specs)) → result_check ≔ result
+  verification_mode ≔ read_only_diagnostic
+  | repair_mode ≔ disabled
+  invoke(/gybis-spec-check, verification_mode = read_only_diagnostic, repair_mode = disabled) → owner_verification
+  | invoke(internal/gybis-allium-check(all_specs)) → result_check ≔ result
   | invoke(internal/gybis-allium-analyse(specs/)) → result_analyse ≔ result
   | invoke(internal/gybis-allium-gate(specs/)) → result_gate ≔ result
-  | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true
+  | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true ∧ owner_verification = PASS
     → return(verification = true)
-  | ¬(result_check ∧ result_analyse ∧ result_gate)
+  | ¬(result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true ∧ owner_verification = PASS)
     → return(verification = false)
 
 λ gybis-arch-propagate_core_op(x).
@@ -115,7 +149,10 @@ disable-model-invocation: true
   | include(orientation_output from architecture)
   | verification = true
     ? transition(VERIFYING → COMPLETE)
-    : (re_synthesize_failed_specs ∧ transition(WRITING_SPECS → VERIFYING))
+    : (outcome ≔ BLOCKED
+       ∧ report(applied_actions, failed_action = verification, remaining_actions = ∅)
+       ∧ handoff({owner_skill: /gybis-spec-tend, artifact: exact_created_specs, reason: bootstrap_verification_failed, required_operation: modify, blocking: true, approval_required: true})
+       ∧ halt("Bootstrap verification failed; existing generated specs require separate owner approval"))
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
 
 λ gybis-arch-propagate_loop_guard(state).
@@ -128,19 +165,47 @@ disable-model-invocation: true
   | errors_remaining ≔ card(remaining_errors)
   | report("Pass " ⊕ pass_num ⊕ ": specs_written=" ⊕ specs_written ⊕ " errors_remaining=" ⊕ errors_remaining)
 
+λ gybis-arch-propagate_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create={approved_new_specs/**/*.allium},modify=∅,delete=∅,rename=∅}∧undeclared_operation→deny
+  | bootstrap=/gybis-arch-propagate create_only∧target_absent∧target=each_exact_approved_new_spec∧after_owner=/gybis-spec-tend∨/gybis-spec-check; existing→halt_or_handoff∧append≠bootstrap∧repairs=∅∧other_or_meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)∧create_target_absent_at_start
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,source_snapshot,decision_timestamp}∧human_approved⇒record≠∅
+  | ∧lifecycle=current_invocation∧pre_write_snapshot_matches∧source_scope_snapshot_matches_approved_snapshot∧record.source_snapshot=source_snapshot_at_planning=hash(read_only_source_scope)
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(approved_new_specs/**/*.allium)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+
 λ gybis-arch-propagate_boundaries().
-  ¬ modify(architecture.md)
+  source_scope ≔ {"architecture.md"}
+  | input_scope ≔ {architecture.md, requirements/, vocabulary.md}
+  | read_only_source_scope ≔ input_scope
+  | target_scope ≔ approved_new_specs_resolved
+  | approval_scope ≔ target_scope
+  | source_write_scope ≔ ∅
+  | unapproved_target ≔ unchanged
+  | owned_artifacts ≔ target_scope
+  | ¬ modify(architecture.md)
+  | ¬ modify(existing_specs)
+  | ¬ modify(vocabulary.md ∨ requirements/)
   | ¬ modify(implementation)
   | ¬ modify(upstream/)
-  | ¬ delete(specs/) unless_empty
+  | ¬ delete(specs/)
 
 λ gybis-arch-propagate_regression_contract(x).
   invariant: architecture.md ∃ ∧ ¬modify throughout
-  | invariant: specs/**/*.allium ¬∃ at INIT
+  | invariant: source_scope_after = source_scope_snapshot
+  | invariant: every created path ∈ approved_new_specs_resolved
+  | invariant: no existing spec path is rewritten
   | invariant: specs/**/*.allium ∃ ∧ valid at completion
   | invariant: zero_errors ∧ zero_issues ∧ gybis-allium-gate = true at completion
 
 λ gybis-arch-propagate_deliver(x).
   report: {specs_created, allium_gate_status}
-  | handoff: run /gybis-spec-check to validate generated specs
-  | return(complete = true)
+  | handoff: {owner_skill: /gybis-spec-check, artifact: exact_created_specs, reason: verify_bootstrap, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | return(outcome = owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS)

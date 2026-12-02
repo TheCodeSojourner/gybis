@@ -13,6 +13,36 @@ disable-model-invocation: true
   | gate: gybis-allium-gate() ≡ true | explicit_human_output_selection() ≡ true
   | fail_closed: missing_human_mode_selection → halt("Human output mode selection is required")
 
+λ gybis-spec-describe_authority(x).
+  scope ≔ {owned: ∅, read: resolved_spec_files ∪ internal/reference/allium/** ∪ internal/reference/vsm-guide.md,
+    delivery: exact_confirmed_repo_root_file, generated: declared_delivery_file_only,
+    create: absent(delivery) ? {delivery} : ∅, modify: exists(delivery) ∧ overwrite_approved ? {delivery} : ∅,
+    delete: ∅, rename: ∅, repair: ∅} | output_mode = response_only → write_scope = ∅
+  | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | delivery_output_scope ≔ scope.delivery
+  | create_scope ≔ scope.create | modify_scope ≔ scope.modify | delete_scope ≔ scope.delete | rename_scope ≔ scope.rename
+  | write_scope ≔ create_scope ∪ modify_scope | canonical_write_scope ≔ canonical(write_scope)
+  | source_write_scope ≔ ∅ ∧ delivery_output_scope ≠ repair_scope
+    | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval ≔ {action: {owner: /gybis-spec-describe, operation, source: resolved_spec_files, target: delivery_output_scope, expected_effect: prose_delivery},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(delivery_output_scope, snapshot_at_planning),
+    types: operation_types, record: {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target)
+  | approval.scope = approval.paths ∧ lifecycle = current_invocation | interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: state = DELIVERING ∧ operation ∈ {create, modify} ∧ target ↦ repo_root/*.md
+    ∧ canonical(target) ∈ canonical(resolved_write_scope) ∧ snapshot_matches(target) ∧ no conflict/traversal
+  | otherwise → deny | deterministic_repair_classes ≔ ∅
+  | side_effectful(tool) → scope_checked | delegate/read_only_child → child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | parent_approval → may_narrow_only | hidden/generated/new_target → explicit_authority_or_stop
+  | ¬DELIVERING ∨ verification → read_only_diagnostic ∧ deny(write) | new_finding → separate_authority_and_approval
+  | failure → report({delivered, failed, remaining}) ∧ remaining_approval = ∅ | existing_effect → no_write
+  | source_hash(resolved_spec_files) unchanged | generated_output_not_authorized(source_write_scope) ∧ cleanup → explicit_operation
+  | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+
 λ gybis-spec-describe_startup(x).
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference files not available")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
@@ -33,7 +63,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(output_mode ∈ output_modes) → halt("Invalid output mode selection")
 
 λ gybis-spec-describe_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(output_mode_gate(INIT, output_mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(mode_selected = true ∧ mode_selected_explicit = true)
   | transition(STARTUP_CHECKS → RESOLVING_OUTPUT) only_if(startup_checks = true)
@@ -71,16 +101,31 @@ disable-model-invocation: true
     : true
 
 λ gybis-spec-describe_tool_guard(state, tool, path).
-  state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING} → allow(read(path))
+  state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING} → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
   | state = DELIVERING
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = output_path ∧ path_matches(path, *.md))
-  | ¬(state ∈ {STARTUP_CHECKS, RESOLVING_OUTPUT, GENERATING, DELIVERING}) → deny(write(path))
+    ∧ action ∈ approved_actions
+    ∧ human_approved = true
+    ∧ approval_record ≠ ∅
+    ∧ canonical_path(path) ∈ resolved_write_scope
+    ∧ target_snapshot_matches_approved_snapshot
+    ∧ canonical_path(path) = canonical_path(delivery_output_scope)
+    ∧ path_matches(path, *.md)
+    → allow(action.operation, path)
+  | otherwise → deny(write(path))
 
 λ gybis-spec-describe_output_dispatch(prose, output_mode, output_path).
   require(mode_selected_explicit = true) ∨ halt("Output dispatch blocked: explicit human mode selection missing")
   output_mode = response_only → output(AI_response, prose)
   | output_mode ∈ {prompted_file_only, default_file_only}
     ? (invoke(gybis-spec-describe_overwrite_guard(output_path)) → true
+       | ask_developer("Approve exact delivery action for " ⊕ output_path ⊕ "? [yes/no]") → decision
+       | decision = yes ∨ transition(DELIVERING → APPROVAL_DECLINED)
+       | human_approved ≔ true
+       | approved_actions ≔ [{owner: /gybis-spec-describe, operation: output_path ∃ ? modify : create, source: resolved_spec_files, target: output_path, expected_effect: prose_delivery}]
+       | resolved_write_scope ≔ concrete_paths({output_path})
+       | approval_scope ≔ resolved_write_scope
+       | approval_record ≔ record(invocation_id, approved_actions, {output_path}, operation_types, decision_timestamp)
+       | identical_output → no_write
        | write(output_path, prose)
        | output("Saved markdown to " ⊕ output_path))
 
@@ -177,4 +222,4 @@ disable-model-invocation: true
 λ gybis-spec-describe_deliver(prose, output_mode).
   report: {output_mode, delivered_prose: prose}
   | handoff: none
-  | return(complete = true)
+  | return(outcome)

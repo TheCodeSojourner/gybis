@@ -12,6 +12,27 @@ disable-model-invocation: true
   | interaction: interactive
   | gate: project_root ∃
 
+λ gybis-check_ownership_hardening(x).
+  owned_artifacts ≔ ∅ | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, project_stage_evidence}
+  | write_scope ≔ create_scope ≔ modify_scope ≔ delete_scope ≔ rename_scope ≔ approval_scope ≔ ∅
+  | cross_layer_write ≔ forbidden | delegation_mode ≔ read_only
+  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: not_applicable_orchestration_only | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
+  | generated_scope ≔ ∅ | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ read_scope ∖ write_scope | hash(protected_source_scope) unchanged
+  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+
 λ gybis-check_mode(m).
   m ∈ {interactive}
   | default: interactive
@@ -30,30 +51,29 @@ disable-model-invocation: true
   | upstream_failure → report(pending_downstream_stages) ∧ transition(domain_state → COMPLETE) ∧ ¬ invoke(downstream_checks)
 
 λ gybis-check_tool_guard(state, tool, path).
-  state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} → allow(read(path))
-  | state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ delegated_check.write_authorized = true
-    → allow(write(path)) only_if(path ⊆ delegated_check.approval_scope)
+  state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ canonical_path(path) ∈ read_scope → allow(read(path))
+  | otherwise → deny(write(path))
 
 λ gybis-check_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
   | otherwise → deny(write(path))
 
 λ gybis-check_fixed_point(result).
-  invoke(result.owning_check) → verification
+  invoke(result.owning_check, repair_mode = disabled, child_write_scope = ∅) → verification
   | verification.valid = true → return(pass = true)
   | verification.valid = false → collect(remaining_errors) ∧ return(pass = false)
 
 λ gybis-check_core(x).
-  invoke(/gybis-req-check) → req_result
+  invoke(/gybis-req-check, repair_mode = disabled, child_write_scope = ∅) → req_result
   | req_result.valid = false
       ? (report(req_result) ∧ downstream_pending(requirements) ∧ halt("Upstream requirement check failed"))
-      : (invoke(/gybis-vocab-check) → vocab_result
+      : (invoke(/gybis-vocab-check, repair_mode = disabled, child_write_scope = ∅) → vocab_result
          | vocab_result.valid = false
             ? (report(vocab_result) ∧ downstream_pending(vocabulary) ∧ halt("Upstream vocabulary check failed"))
-            : (invoke(/gybis-arch-check) → arch_result
+            : (invoke(/gybis-arch-check, repair_mode = disabled, child_write_scope = ∅) → arch_result
                | arch_result.valid = false
                   ? (report(arch_result) ∧ downstream_pending(architecture) ∧ halt("Upstream architecture check failed"))
-                  : (invoke(/gybis-spec-check) → spec_result
+                  : (invoke(/gybis-spec-check, repair_mode = disabled, child_write_scope = ∅) → spec_result
                      | return(domain_reports: {req_result, vocab_result, arch_result, spec_result}))))
 
 λ gybis-check_boundaries().
@@ -61,11 +81,15 @@ disable-model-invocation: true
   | ¬ change(nearby_domain)
   | preserve(each_domain_check_repair_policy)
   | check repairs only the domain owned by the invoked check
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED}
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → retain_pending_stage
 
 λ gybis-check_regression_contract(x).
   invariant: each result remains separate
   | invariant: upstream failure produces pending downstream report, not implicit pass
   | invariant: all modified artifacts are re-checked by their owning check
+  | invariant: gybis-check makes no direct writes and delegates only read-only checks
+  | interrupted_invocation → no reusable parent approval
 
 λ gybis-check_deliver(report).
   report(domain_results) → stdout

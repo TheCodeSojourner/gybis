@@ -9,8 +9,44 @@ disable-model-invocation: true
   purpose: distill Allium specifications from existing implementation, organized by domain
   | input: implementation source code (any language, including test files)
   | output: specs/{domain}/*.allium files valid per invoke(internal/gybis-allium-gate, specs/)
-  | interaction: autonomous
+  | interaction: interactive
   | gate: implementation ∃ ∧ specs/{domain}/*.allium ¬∃
+
+λ gybis-spec-distill_authority(x).
+  scope ≔ {input: resolved_implementation_files ∪ resolved_test_files, read: input ∪ vocabulary.md,
+    owned: resolved_new_specs/{domain}/*.allium, output: resolved_new_specs/{domain}/*.allium,
+    create: resolved_new_specs/{domain}/*.allium, modify: ∅, delete: ∅, rename: ∅,
+    generated: generated_specs_only, delivery: ∅} | source_write_scope ≔ ∅ ∧ cross_layer_write ≔ forbidden
+  | input_scope ≔ scope.input | output_scope ≔ scope.output | owned_artifacts ≔ output_scope | read_scope ≔ scope.read
+  | source_scope ≔ input_scope ∪ (vocabulary_available ? {vocabulary.md} : ∅)
+  | create_scope ≔ scope.create | modify_scope ≔ delete_scope ≔ rename_scope ≔ ∅
+  | write_scope ≔ create_scope | canonical_write_scope ≔ canonical(write_scope)
+  | approval ≔ {action: {owner: /gybis-spec-distill, operation: create, source: input_scope, target, expected_effect},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(output_scope, snapshot_at_planning),
+    types: operation_types, source_snapshot: source_snapshot_at_planning,
+    record: {invocation_id, approved_actions, resolved_paths, operation_types, source_snapshot: source_snapshot_at_planning, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target, input)
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval.scope = approval.paths ∧ lifecycle = current_invocation | interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: operation = create ∧ target ↦ specs/{domain}/*.allium ∧ target_absent
+    ∧ canonical(target) ∈ canonical(resolved_write_scope)
+    ∧ target_snapshot_matches_approved_snapshot ∧ source_snapshot_matches_approved_snapshot
+    | otherwise → deny_or_handoff(/gybis-spec-tend)
+  | bootstrap ≔ {owner: /gybis-spec-distill, target: exact_new_spec, when: target_absent_at_start,
+    operation: create_only, ownership_after: /gybis-spec-tend} | existing_target/append → halt_or_handoff
+  | deterministic_repair_classes ≔ ∅ | post_validation_change → separate_authority_and_approval
+  | side_effectful(tool) → resolved_scope_check | delegate/read_only_child → child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | parent_approval → may_narrow_only | hidden/generated/new_target → explicit_authority_or_stop
+  | VALIDATING → diagnostic_read_only ∧ owning_check.repair_mode = disabled ∧ deny(write)
+  | failure → report({applied, failed, remaining}) ∧ reverify(applied) ∧ remaining_approval = ∅
+  | repeated: effect_satisfied ∨ target_exists → halt_or_handoff ∧ semantic_duplicate/marker → violation
+  | source_hash(input) unchanged | cleanup_generated → explicit_operation
+  | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
 
 λ gybis-spec-distill_loop_role(x).
   role: loop_entry(code_first)
@@ -30,9 +66,9 @@ disable-model-invocation: true
   | scan(codebase) → files_found ∨ halt("no implementation found")
 
 λ gybis-spec-distill_mode(m).
-  interaction_modes: {autonomous}
-  | default: autonomous
-  | rationale: distillation from code is deterministic analysis, not interactive
+  interaction_modes: {interactive}
+  | default: interactive
+  | rationale: the exact generated specification targets require current-invocation approval
   | implication: optional_refinement_decisions_are_resolved_by_analysis, mandatory_tightening_pass_before_complete, mandatory_quality_pass_before_complete, optional_strict_cleanliness_refinement_available
 
 λ gybis-spec-distill_cleanliness_policy(c).
@@ -42,27 +78,28 @@ disable-model-invocation: true
   | off_implies: skip_optional_unreachable_trigger_info_refinement
 
 λ gybis-spec-distill_mode_gate(state, mode).
-  state = INIT ∧ mode = autonomous → transition(STARTUP_CHECKS)
+  state = INIT ∧ mode = interactive → transition(STARTUP_CHECKS)
   | precondition_holds: mode ∈ interaction_modes
 
 λ gybis-spec-distill_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, READING_CODE, ANALYSING, SYNTHESIZING_SPECS, VALIDATING, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, REFINING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, READING_CODE, ANALYSING, SYNTHESIZING_SPECS, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, VALIDATING, APPROVAL, COMMITTING, PERSISTED_VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT, startup) → STARTUP_CHECKS
   | transition(STARTUP_CHECKS, verify_ok) → READING_CODE
   | transition(STARTUP_CHECKS, verify_fail) → HALTED
   | transition(READING_CODE, code_read) → ANALYSING
   | transition(ANALYSING, analysis_complete) → SYNTHESIZING_SPECS
-  | transition(SYNTHESIZING_SPECS, specs_written) → VALIDATING
-  | transition(VALIDATING, all_valid ∧ tightening_pending) → TIGHTENING
-  | transition(TIGHTENING, tightening_complete) → VALIDATING
-  | transition(VALIDATING, all_valid ∧ ¬tightening_pending ∧ quality_pending) → QUALITY
-  | transition(QUALITY, quality_complete) → VALIDATING
-  | transition(VALIDATING, all_valid ∧ ¬tightening_pending ∧ ¬quality_pending ∧ strict_cleanliness_requested ∧ cleanliness_refinement_pending) → CLEANLINESS_REFINEMENT
+  | transition(SYNTHESIZING_SPECS, draft_specs_ready ∧ no_persisted_specs) → TIGHTENING
+  | transition(TIGHTENING, tightening_complete) → QUALITY
+  | transition(QUALITY, quality_complete) → CLEANLINESS_REFINEMENT
+  | transition(QUALITY, quality_complete ∧ ¬strict_cleanliness_requested) → VALIDATING
   | transition(CLEANLINESS_REFINEMENT, cleanliness_refinement_complete) → VALIDATING
-  | transition(VALIDATING, all_valid ∧ ¬tightening_pending ∧ ¬quality_pending ∧ granularity_sufficient ∧ (¬strict_cleanliness_requested ∨ ¬cleanliness_refinement_pending)) → COMPLETE
-  | transition(VALIDATING, all_valid ∧ granularity_insufficient) → REFINING
-  | transition(VALIDATING, errors_found) → REFINING
-  | transition(REFINING, refinement_complete) → VALIDATING (loop_back)
+  | transition(VALIDATING, draft_specs_valid) → APPROVAL
+  | transition(VALIDATING, errors_found) → COMPLETE_WITH_HANDOFFS
+  | transition(APPROVAL, human_approved = true ∧ approval_record ≠ ∅) → COMMITTING
+  | transition(APPROVAL, human_declined = true) → APPROVAL_DECLINED
+  | transition(COMMITTING, specs_created = true) → PERSISTED_VERIFYING
+  | transition(PERSISTED_VERIFYING, persisted_specs_valid = true) → COMPLETE
+  | transition(PERSISTED_VERIFYING, persisted_specs_valid = false) → COMPLETE_WITH_HANDOFFS
 
 λ gybis-spec-distill_tighten_specs(spec_content).
   action: mandatory_warning_reduction_pass
@@ -91,9 +128,12 @@ disable-model-invocation: true
   | constraint: executed_at_most_once ∧ only_when(strict_cleanliness_requested)
 
 λ gybis-spec-distill_tool_guard(state, tool, path).
-  read_allowed: ∀state ∈ {READING_CODE, ANALYSING, VALIDATING}
-  | write_allowed: state ∈ {SYNTHESIZING_SPECS, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, REFINING} ∧ path_matches(path, specs/{domain}/*.allium)
-  | deny_write: state ∉ {SYNTHESIZING_SPECS, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, REFINING} ∨ ¬path_matches(path, specs/{domain}/*.allium) ∨ path_matches(path, specs/*.allium)
+  read_allowed: ∀state ∈ {READING_CODE, ANALYSING, VALIDATING} ∧ canonical_path(path) ∈ read_scope
+  | state ∈ {SYNTHESIZING_SPECS, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, VALIDATING, APPROVAL, PERSISTED_VERIFYING} → allow(read(path)) only_if(canonical_path(path) ∈ read_scope) ∧ deny(write(path))
+  | write_allowed: state = COMMITTING ∧ operation = create ∧ action ∈ approved_actions
+      ∧ canonical_path(path) ∈ resolved_write_scope ∧ path_absent = true ∧ exact_action_approved = true
+      ∧ source_snapshot_matches_approved_snapshot ∧ target_snapshot_matches_approved_snapshot
+  | deny_write: otherwise
   | constraint: ¬mutate(implementation) ∨ ¬mutate(existing_files_outside_specs)
 
 λ gybis-spec-distill_pre_tool_check(state, tool, path).
@@ -175,13 +215,35 @@ disable-model-invocation: true
 λ gybis-spec-distill_write_specs(spec_content).
   action: write_specification_files_organized_by_domain
   | step1: ensure_specs_directory_exists(specs/)
-  | step2: ∀spec ∈ spec_content: ensure_domain_directory_exists(specs/{spec.domain}/) ∧ write(specs/{spec.domain}/{spec_name}.allium, spec)
-  | step3: enforce_invariant: ∀written_file: path_matches(written_file, specs/{domain}/*.allium) ∧ ¬path_matches(written_file, specs/*.allium)
+  | step2: resolve_exact_new_paths(spec_content) → concrete_output_paths
+  | ∀ concrete_output_path ∈ concrete_output_paths:
+      concrete_output_path ∈ output_scope ∧ target_absent = true
+      ∨ halt("Existing or unapproved spec target; hand off to /gybis-spec-tend")
+  | step3: verify(approval_record ≠ ∅ ∧ approved_actions exactly_match concrete_output_paths ∧ target_absent)
+  | step4: ∀spec ∈ spec_content: ensure_domain_directory_exists(specs/{spec.domain}/) ∧ write(specs/{spec.domain}/{spec_name}.allium, spec)
+  | step5: enforce_invariant: ∀written_file: path_matches(written_file, specs/{domain}/*.allium) ∧ ¬path_matches(written_file, specs/*.allium)
   | constraint: write_allowed by tool_guard
-  | precondition: state ∈ {SYNTHESIZING_SPECS, TIGHTENING, QUALITY, CLEANLINESS_REFINEMENT, REFINING} ∧ ∀spec ∈ spec_content: spec.domain ≠ ∅
+  | precondition: state = COMMITTING ∧ human_approved = true ∧ approval_record ≠ ∅ ∧ ∀spec ∈ spec_content: spec.domain ≠ ∅
   | output: specs/{domain}/**/*.allium files written
 
+λ gybis-spec-distill_request_create_approval(spec_content).
+  precondition: state = APPROVAL
+  | exact_paths ≔ resolve_exact_new_paths(spec_content)
+  | exact_paths match(specs/{domain}/*.allium) ∧ ∀path ∈ exact_paths: path_absent
+  | exact_actions ≔ map(exact_paths, {owner: /gybis-spec-distill, operation: create, source: input_scope, target: path, expected_effect: create_distilled_specification})
+  | source_snapshot_at_planning ≔ snapshot(source_scope)
+  | ask_human("Approve these exact spec create actions, source set and snapshot, paths, and effects for this invocation? [yes/no]") → decision
+  | decision = yes
+      ? human_approved ≔ true
+        ∧ approved_actions ≔ exact_actions
+        ∧ resolved_write_scope ≔ concrete_paths(exact_paths)
+        ∧ approval_scope ≔ resolved_write_scope
+        ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: {create}, source_snapshot: source_snapshot_at_planning, decision_timestamp}
+      : human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ deny_all_writes
+  | return(approval_record)
+
 λ gybis-spec-distill_validate_specs(x).
+  verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | verification_write → forbidden
   action: validate_generated_specifications_organized_by_domain
   | step1: invoke(internal/gybis-allium-check, ∀spec ∈ specs/{domain}/*.allium)
   | step2: invoke(internal/gybis-allium-gate, specs/) → boolean_verdict
@@ -204,21 +266,19 @@ disable-model-invocation: true
   | gate: all_checks_pass → proceed ∨ halt("specs invalid, incomplete, or domain structure violated")
 
 λ gybis-spec-distill_fixed_point_loop(state).
-  loop: ∀iteration:
-    | state = ANALYSING → synthesize_specs()
-    | state = SYNTHESIZING_SPECS → write_specs()
-    | state = VALIDATING:
-      - if validation_pass ∧ tightening_pending → transition(TIGHTENING)
-      - if validation_pass ∧ ¬tightening_pending ∧ quality_pending → transition(QUALITY)
-      - if validation_pass ∧ ¬tightening_pending ∧ ¬quality_pending ∧ strict_cleanliness_requested ∧ cleanliness_refinement_pending → transition(CLEANLINESS_REFINEMENT)
-      - if validation_pass ∧ ¬tightening_pending ∧ ¬quality_pending ∧ granularity_sufficient ∧ (¬strict_cleanliness_requested ∨ ¬cleanliness_refinement_pending) → transition(COMPLETE)
-      - if validation_pass ∧ granularity_insufficient → refine_specs(required_refinement_domains) → loop_back(REFINING)
-      - if validation_fail → parse(errors) → identify_gaps() → refine_specs() → loop_back(REFINING)
-    | state = TIGHTENING → tighten_specs() → transition(VALIDATING)
-    | state = QUALITY → quality_pass() → transition(VALIDATING)
-    | state = CLEANLINESS_REFINEMENT → cleanliness_refinement() → transition(VALIDATING)
-    | state = REFINING → write_specs() → transition(VALIDATING)
-  | on_loop_back: loop_count ≔ loop_count ⊕ 1
+  state = ANALYSING → synthesize_specs() in_memory
+  | state = SYNTHESIZING_SPECS → TIGHTENING
+  | state = TIGHTENING → tighten_specs() in_memory → QUALITY
+  | state = QUALITY ∧ strict_cleanliness_requested → cleanliness_refinement()
+  | state = QUALITY ∧ ¬strict_cleanliness_requested → validate_specs() in_memory
+  | state = CLEANLINESS_REFINEMENT → validate_specs() in_memory
+  | state = VALIDATING ∧ draft_specs_valid → transition(VALIDATING → APPROVAL) ∧ invoke(gybis-spec-distill_request_create_approval(spec_content))
+  | state = VALIDATING ∧ draft_specs_invalid → COMPLETE_WITH_HANDOFFS
+  | state = APPROVAL ∧ human_approved = true → COMMITTING
+  | state = COMMITTING → write_specs() once
+  | state = PERSISTED_VERIFYING → verify_persisted_specs()
+  | correction_after_create → separate /gybis-spec-tend handoff and fresh approval
+  | on_loop_back: forbidden
 
 λ gybis-spec-distill_loop_guard(state).
   loop_count ≥ max_iterations ∨ no_progress_detected
@@ -255,5 +315,5 @@ disable-model-invocation: true
 λ gybis-spec-distill_deliver(x).
   report: {specs_generated, domains_created, cleanliness_refinement_applied}
   | handoff: run /gybis-spec-check to validate
-  | return(complete = true)
+  | return(outcome)
   

@@ -30,7 +30,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-vocab-distill_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, READING_SPECS, SCANNING_IMPL, IDENTIFYING_CANDIDATES, CONFLICT_DETECTION, RESOLUTION_LOOP, WRITING_VOCAB, VERIFYING, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, READING_SPECS, SCANNING_IMPL, IDENTIFYING_CANDIDATES, CONFLICT_DETECTION, RESOLUTION_LOOP, WRITING_VOCAB, VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, BLOCKED, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → READING_ARCH) only_if(startup_checks = true)
@@ -43,14 +43,26 @@ disable-model-invocation: true
   | transition(RESOLUTION_LOOP → RESOLUTION_LOOP) only_if(more_conflicts ∃)
   | transition(RESOLUTION_LOOP → WRITING_VOCAB) only_if(all_conflicts_resolved = true)
   | transition(WRITING_VOCAB → VERIFYING) only_if(vocab_written = true)
+  | transition(WRITING_VOCAB → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(VERIFYING → COMPLETE) only_if(verify_ok = true)
-  | transition(VERIFYING → CONFLICT_DETECTION) only_if(verify_fail = true ∧ new_conflicts_found = true)
+  | transition(VERIFYING → BLOCKED) only_if(verify_fail = true ∧ report_generated = true ∧ outcome = BLOCKED)
+  | transition(VERIFYING → COMPLETE_WITH_HANDOFFS) only_if(verify_fail = true ∧ report_generated = true ∧ outcome = COMPLETE_WITH_HANDOFFS)
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
 
 λ gybis-vocab-distill_tool_guard(state, tool, path).
   read_allowed: ∀state ∈ {READING_ARCH, READING_SPECS, SCANNING_IMPL, IDENTIFYING_CANDIDATES, CONFLICT_DETECTION, RESOLUTION_LOOP}
-  | write_allowed: state ∈ {WRITING_VOCAB, VERIFYING} ∧ path = "vocabulary.md"
-  | deny_write: state ∉ {WRITING_VOCAB, VERIFYING} ∨ path ≠ "vocabulary.md"
+      ∧ path ∈ read_scope
+  | write_allowed: state = WRITING_VOCAB
+      ∧ path = "vocabulary.md"
+      ∧ path ¬∃ at_start
+      ∧ path ∈ resolved_write_scope
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ approved_action(target = path, operation = create)
+      ∧ hash(input_scope) = approval_record.input_snapshot
+  | state = VERIFYING → deny(write(path))
+  | operation ∈ {modify, delete, rename} → deny(operation(path))
+  | otherwise → deny(write(path))
   | constraint: ¬mutate(architecture.md) ∨ ¬mutate(specs/) ∨ ¬mutate(implementation_root/)
 
 λ gybis-vocab-distill_pre_tool_check(state, tool, path).
@@ -120,6 +132,22 @@ disable-model-invocation: true
   | return(vocabulary_entries)
 
 λ gybis-vocab-distill_write_vocabulary(vocabulary_entries).
+  input_scope_snapshot ≔ hash(input_scope)
+  | hash(input_scope) = input_scope_snapshot ∨ halt("Input changed; renewed approval required")
+  ask_human("Approve creating vocabulary.md with these exact resolved entries in this invocation? [yes/no]") → approval
+  | approval = no
+      → human_declined ≔ true
+      ∧ outcome = APPROVAL_DECLINED
+      ∧ deny_all_writes
+      ∧ transition(WRITING_VOCAB → APPROVAL_DECLINED)
+      ∧ return(vocab_written = false)
+  | approval = yes → human_approved ≔ true
+      ∧ approved_actions ≔ [{owner: gybis-vocab-distill, operation: create, source: input_scope,
+          target: vocabulary.md, expected_effect: create_resolved_vocabulary_entries}]
+      ∧ resolved_write_scope ≔ concrete_paths({vocabulary.md})
+      ∧ approval_scope ≔ resolved_write_scope
+      ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: [vocabulary.md],
+          operation_types: [create], input_snapshot: input_scope_snapshot, decision_timestamp}
   structure:
     ```
     ---
@@ -142,7 +170,9 @@ disable-model-invocation: true
   | return(vocab_written = true)
 
 λ gybis-vocab-distill_verify_vocabulary(x).
+  precondition: state = VERIFYING ∧ repair_mode = disabled
   action: validate_vocabulary_md_structure
+  | invoke(/gybis-vocab-check, repair_mode: disabled) → owner_verification
   | checks:
     - frontmatter ∃ ∧ valid(YAML)
     - status = active ∨ status = draft
@@ -150,7 +180,7 @@ disable-model-invocation: true
     - ∀ term: related ∃ ∨ related = ∅
     - no_orphaned_terms (each term referenced somewhere)
   | result: all_checks_pass
-    ? return(verification = true)
+    ? return(verification = owner_verification = PASS)
     : (suggest_fixes ∧ return(verification = false))
 
 λ gybis-vocab-distill_loop_guard(state).
@@ -172,6 +202,38 @@ disable-model-invocation: true
   | reject(architecture-only terms)
   | keep only canonical user-facing concepts
   | preserve systematic lower-layer representation without changing meaning
+
+λ gybis-vocab-distill_local_ownership_hardening(x).
+  01 operation_authority: input_scope = exact_resolved({architecture.md, specs/**/*.allium, implementation}) ∧ read_scope = input_scope ∧ output_scope = owned_artifacts = {exact_new_file("vocabulary.md")} ∧ create_scope = output_scope ∧ modify_scope = delete_scope = rename_scope = source_write_scope = ∅ ∧ write_scope = output_scope ∧ human_resolution_scope = output_artifact_only ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
+  | 02 approved_action ≔ {owner, operation: create, source: input_scope, target, expected_effect} ∧ ∀ action: action ∈ approved_actions | (action_changed ∨ target_changed ∨ input_snapshot_changed → approval_invalidated) | approval_resolves_vocabulary_only
+  | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(exact_new_file("vocabulary.md"))
+  | 04 pre_write: target_absent_at_start ∧ target_snapshot_matches_approved_snapshot ∧ hash(input_scope) = approval_record.input_snapshot ∨ halt("Target or input changed; renewed approval required") | changed_input_affecting_action → approval_invalidated
+  | 05 state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_failure → no_implicit_modify ∧ new_action → separate_authority_and_approval
+  | 06 verification_mode ≔ read_only_diagnostic ∧ /gybis-vocab-check.repair_mode = disabled ∧ verification_write → forbidden
+  | 07 outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | COMPLETE_WITH_HANDOFFS lists(owner, artifact, operation, approval) | COMPLETE → no_undisclosed_owner_work
+  | 08 bootstrap_exception: owner = gybis-vocab-distill ∧ target = exact_new_file("vocabulary.md") ∧ allowed_when = target_absent_at_start ∧ allowed_operation = create_only ∧ ownership_after_creation = /gybis-vocab-tend | existing_target → halt_or_handoff(/gybis-vocab-tend) | append ≠ bootstrap
+  | 09 parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations ∧ child_accepts_only_matching_approved_actions
+  | 10 deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → semantic_or_ambiguous → approval_or_handoff
+  | 11 canonical_path("vocabulary.md") ∈ canonical_write_scope ∧ traversal_or_scope_escape → deny
+  | 12 side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_label ≠ read_only_evidence
+  | 13 scope_entry ≔ exact_file | exact_glob | exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | 14 delegation_mode ∈ {read_only, mutating} | read_only_delegation → child_repair_mode = disabled ∧ child_write_scope = ∅
+  | 15 on_failure: report(applied_actions, failed_action, remaining_actions) | reverify(applied_targets) | remaining_approval = ∅
+  | 16 approval_scope.lifecycle ≔ current_invocation ∧ approval_not_reusable_across_invocations ∧ interrupted_invocation → renew_confirmation_or_replan
+  | 17 approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, input_snapshot, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | 18 generated_scope ≔ ∅ ∧ generated_output_not_authorized(source_write_scope) ∧ cleanup_generated → explicit_operation
+  | 19 owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | 20 repeated_operation: output_exists_with_satisfied_effect → no_write ∧ repeated_candidate_append = ∅ ∧ duplicate_term → violation
+  | 21 newly_discovered_target → report_only | add_target → stop ∧ request_new_plan_and_approval
+  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs) | downstream_handoff: status = requires_separate_approval ∧ write_authorization = none | architecture → /gybis-arch-tend | specification → /gybis-spec-tend | implementation → implementation_owner | verification → /gybis-vocab-check
+  | 23 conflicting_scope_rules → deny_write | narrower_local_rule ∧ artifact_owner take_precedence
+  | 24 source_scope_snapshot ≔ hash(input_scope) ∧ source_scope_after = source_scope_snapshot ∧ changed_source_without_authority → violation
+  | 25 human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes | report(applied_actions, pending_unauthorized_work)
+  | 26 delivery_output_scope ≔ ∅
+
+λ gybis-vocab-distill_ownership_boundaries(x).
+  ¬modify(architecture.md ∨ specs/**/*.allium ∨ implementation) | human_resolution → vocabulary_entries_only
+  | all_writes = {"vocabulary.md"} | input_term_candidates outside output → recommendation_or_handoff
 
 λ gybis-vocab-distill_regression_contract(x).
   invariant: vocabulary.md ∃ at completion

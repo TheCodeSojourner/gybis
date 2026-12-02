@@ -14,6 +14,45 @@ disable-model-invocation: true
   | constraint: writing_check_exception ∧ verifier_grounded(gybis-allium-gate)
   | rationale: sole writing check in the check family; repair is justified only by the external allium CLI verdict, not model judgement
 
+λ gybis-spec-check_authority(x).
+  scope ≔ {owned: selected_scope_files, read: selected_scope_files ∪ internal/reference/allium/** ∪ diagnostic_source_artifacts,
+    source: {requirements/, vocabulary.md, architecture.md, implementation, tests, upstream/}, target: selected_scope_files,
+    create: ∅, modify: selected_deterministic_repair_files, delete: ∅, rename: ∅, generated: declared_command_output, delivery: ∅}
+  | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | write_scope ≔ scope.modify
+  | source_scope ≔ scope.source | target_scope ≔ scope.target | canonical_write_scope ≔ canonical(write_scope)
+  | source_write_scope ≔ ∅ ∧ cross_layer_write ≔ forbidden
+  | deterministic_repair_classes ≔ {
+      external_diagnostic_exact_syntax_repair,
+      relationship_where_swap,
+      canonical_formatting_named_by_external_verdict
+    }
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval ≔ {action: {owner: /gybis-spec-check, operation, source, target, expected_effect},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(scope.modify, snapshot_at_planning),
+    types: operation_types, record: {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target, source)
+  | approval.scope ≔ approval.paths ∧ approval.lifecycle = current_invocation ∧ interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: external_allium_diagnostic_verdict = true ∧ operation_declared
+    ∧ canonical_path(target) ∈ canonical(resolved_write_scope) ∧ approved_snapshot(target, input)
+    ∧ deterministic_repair_class ∈ deterministic_repair_classes
+    | behavior_changing(repair) ∨ ¬diagnostic_grounded(repair) ∨ deterministic_repair_class ∉ deterministic_repair_classes
+      → no_write ∧ handoff(/gybis-spec-tend, exact_target, "semantic or behavior-changing correction")
+    | otherwise undeclared/conflict/traversal → deny
+  | side_effectful(tool) → resolved_scope_check | read_only_label ≠ read_only_evidence
+  | delegate → validate_child_authority | read_only_delegation → child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval → may_narrow_only | newly_discovered/hidden/generated_target → explicit_record_or_stop
+  | VERIFYING → diagnostic_read_only ∧ owning_check.repair_mode = disabled | new_correction → separate_action_and_approval
+  | failure → report({applied, failed, remaining}) ∧ reverify(applied) ∧ remaining_approval = ∅
+  | repeated: effect_satisfied → no_write ∧ semantic_duplicate/marker → violation
+  | source_hash_before = source_hash_after | generated_output_not_authorized(scope.write) ∧ cleanup → explicit_operation
+  | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: ∅
+
 λ gybis-spec-check_scope(x).
   type ∈ {domain_concern, domain, all_specs} | default: all_specs
   | domain_concern: single_concern_file | domain_concern ∈ domain
@@ -27,6 +66,8 @@ disable-model-invocation: true
   | "all" ∧ ¬domain → scope_root ≔ <root>/specs/
   | "all specs" ∧ ¬domain → scope_root ≔ <root>/specs/
   | scope_files ≔ recursive_files(scope_root, extension = .allium)
+  | scope_files ≔ resolve_canonical_exact_files(scope_files)
+  | selected_scope_files ≔ scope_files
   | return({scope_root, scope_files})
 
 λ gybis-spec-check_startup(x).
@@ -50,7 +91,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {autonomous}) → halt("Invalid mode selection")
 
 λ gybis-spec-check_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, CHECKING_FILES, ANALYZING_SET, NORMALIZING, FIXING_ERRORS, VERIFYING, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, CHECKING_FILES, ANALYZING_SET, NORMALIZING, FIXING_ERRORS, VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → CHECKING_FILES) only_if(startup_checks = true)
@@ -62,12 +103,17 @@ disable-model-invocation: true
   | transition(ANALYZING_SET → COMPLETE) only_if(issues ∅ ∧ gybis-allium-gate = true)
 
 λ gybis-spec-check_tool_guard(state, tool, path).
-  state = CHECKING_FILES ∨ state = ANALYZING_SET ∨ state = NORMALIZING ∨ state = VERIFYING
-    → allow(read(path))
+  allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
   | state = FIXING_ERRORS
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ∈ scope_files)
-  | ¬(state ∈ {CHECKING_FILES, ANALYZING_SET, NORMALIZING, FIXING_ERRORS, VERIFYING})
-    → deny(write(path))
+      ∧ external_allium_diagnostic_verdict = true
+      ∧ deterministic_repair_class ∈ deterministic_repair_classes
+      ∧ behavior_preserved_by_external_diagnostic(synthesized_fix) = true
+      ∧ operation = modify
+      ∧ canonical_path(path) ∈ canonical_deterministic_repair_paths
+      ∧ canonical_path(path) ∈ selected_scope_files
+    → allow(write(path))
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-spec-check_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -96,16 +142,18 @@ disable-model-invocation: true
   ∀ envelope ∈ envelopes:
     envelope.kind ∈ catalogued_codes
       ? (dispatch(envelope.kind, envelope) → synthesized_fix
-         | apply(synthesized_fix) → upsert(envelope.location.file))
+         | behavior_preserved_by_external_diagnostic(synthesized_fix) = true
+           ? apply(synthesized_fix) → modify(envelope.location.file)
+           : handoff(/gybis-spec-tend, envelope.location.file, reason = "behavior-changing correction"))
     | envelope.kind = "check:_uncoded"
       ? (gybis-spec-check_fix_pattern_lookup(envelope.message, envelope.location) → candidate_fix
          | candidate_fix ≠ null
-           ? (apply(candidate_fix) → upsert(envelope.location.file))
-           : (synthesize(prose_heuristic_correction(envelope.message, envelope.location)) → fallback_fix
-              | apply(fallback_fix) → upsert(envelope.location.file)))
+           ? (repair ∈ deterministic_repair_classes ∧ external_diagnostic_verdict = true
+              ? apply(candidate_fix) → modify(envelope.location.file)
+              : handoff(/gybis-spec-tend, envelope.location.file))
+           : handoff(/gybis-spec-tend, envelope.location.file, reason = "uncoded or semantic diagnostic"))
     | envelope.source = "analyse"
-      ? (synthesize(set_level_correction(envelope.message)) → set_fix
-         | apply(set_fix) → upsert(affected_files))
+      ? handoff(/gybis-spec-tend, affected_files, reason = "set-level or behavior-affecting finding")
   | return(fixes_applied = true)
 
 λ gybis-spec-check_fix_pattern_lookup(message, location).
@@ -155,6 +203,8 @@ disable-model-invocation: true
   | otherwise → permit
 
 λ gybis-spec-check_verification(x).
+  verification_mode ≔ read_only_diagnostic | gybis-allium-gate.repair_mode ≔ disabled
+  | verification_write → forbidden | new_correction → separate_authority_and_approval
   invoke(internal/gybis-allium-check(scope_files)) → result_check ≔ result
   | invoke(internal/gybis-allium-analyse(scope_root)) → result_analyse ≔ result
   | invoke(internal/gybis-allium-gate(scope_root)) → result_gate ≔ result
@@ -163,7 +213,7 @@ disable-model-invocation: true
   | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true ∧ derivation_result.errors = 0
     → return(verification = true)
   | ¬(result_check ∧ result_analyse ∧ result_gate)
-    → return(verification = false)
+    → return(verification = false ∧ owner_verification ≔ classify_verification_result(result_check, result_analyse, result_gate))
 
 λ gybis-spec-check_source_derivation(spec_model).
   source_derivation_findings ≔ []
@@ -190,7 +240,8 @@ disable-model-invocation: true
            ∧ invoke(gybis-spec-check_verification)
            ∧ (verification = true
               ? (issues ≔ ∅ ∧ transition(VERIFYING → COMPLETE))
-              : transition(VERIFYING → ANALYZING_SET)
+              : (report(new_findings) ∧ transition(VERIFYING → COMPLETE_WITH_HANDOFFS)
+                 | new_correction → separate_authority_and_approval)
               ))
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
 
@@ -209,7 +260,7 @@ disable-model-invocation: true
   ¬ modify(architecture.md ∨ implementation ∨ upstream/) ∧ ¬ delete(specs/)
 
 λ gybis-spec-check_regression_contract(x).
-  invariant: specs/ ∃ throughout ∧ scope_files ⊆ specs/**/*.allium ∧ all_modifications ⊆ scope_files ∧ no_specs_deleted
+  invariant: specs/ ∃ throughout ∧ scope_files ⊆ specs/**/*.allium ∧ all_modifications ⊆ selected_scope_files ∧ no_specs_deleted
   | invariant: zero_errors ∧ zero_issues ∧ gybis-allium-gate = true at completion
   | invariant: ∀ envelope ∈ check_envelopes : envelope.kind ∈ catalogued_codes ∨ envelope.kind = "check:_uncoded"
   | invariant: opt-in features (transitions block, when clause on field) never synthesised onto entities/fields lacking them — see _opt_in_guard
@@ -218,4 +269,5 @@ disable-model-invocation: true
 λ gybis-spec-check_deliver(x).
   report: {files_validated, errors_repaired, allium_gate_status}
   | handoff: structural issues → /gybis-spec-refine; intended behavior change → /gybis-spec-tend; divergence → /gybis-spec-weed
-  | return(complete = true)
+  | COMPLETE → owner_verification = PASS ∧ no undisclosed owner work
+  | return(outcome)

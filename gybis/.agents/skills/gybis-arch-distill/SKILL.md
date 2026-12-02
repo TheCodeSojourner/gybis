@@ -10,7 +10,7 @@ disable-model-invocation: true
   | input: specs/**/*.allium files that are valid per gybis-allium-gate
   | input: implementation_root (read-only) for concrete S1 operational bindings
   | output: architecture.md containing VSM S5-S1 lambda expressions
-  | interaction: autonomous
+  | interaction: autonomous_after_exact_create_approval
   | gate: specs ∃ ∧ architecture.md ¬∃ ∧ gybis-allium-gate(specs/) = true ∧ implementation_path_resolvable = true
 
 λ gybis-arch-distill_startup(x).
@@ -30,7 +30,7 @@ disable-model-invocation: true
   | precondition_holds: mode ∈ interaction_modes
 
 λ gybis-arch-distill_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, READING_SPECS, DISCOVERING_IMPLEMENTATION, ANALYSING_IMPLEMENTATION, ANALYSING, SYNTHESIZING, MERGING_S1, WRITING_ARCH, VERIFYING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, READING_SPECS, DISCOVERING_IMPLEMENTATION, ANALYSING_IMPLEMENTATION, ANALYSING, SYNTHESIZING, MERGING_S1, WRITING_ARCH, VERIFYING, COMPLETE, APPROVAL_DECLINED, HALTED}
   | transition(INIT, startup) → STARTUP_CHECKS
   | transition(STARTUP_CHECKS, verify_ok) → READING_SPECS
   | transition(STARTUP_CHECKS, verify_fail) → HALTED
@@ -41,13 +41,25 @@ disable-model-invocation: true
   | transition(SYNTHESIZING, synthesis_complete) → MERGING_S1
   | transition(MERGING_S1, s1_merged) → WRITING_ARCH
   | transition(WRITING_ARCH, arch_written) → VERIFYING
+  | transition(WRITING_ARCH, approval_declined) → APPROVAL_DECLINED
   | transition(VERIFYING, verify_ok) → COMPLETE
-  | transition(VERIFYING, verify_fail) → ANALYSING_IMPLEMENTATION (loop_back)
+  | transition(VERIFYING, verify_fail) → HALTED
 
 λ gybis-arch-distill_tool_guard(state, tool, path).
   read_allowed: ∀state ∈ {READING_SPECS, DISCOVERING_IMPLEMENTATION, ANALYSING_IMPLEMENTATION, ANALYSING, SYNTHESIZING, MERGING_S1, VERIFYING}
-  | write_allowed: state = WRITING_ARCH ∧ path = "architecture.md"
-  | deny_write: state ≠ WRITING_ARCH ∨ path ≠ "architecture.md"
+  | write_allowed: state = WRITING_ARCH
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ path = "architecture.md"
+      ∧ canonical_path(path) ∈ resolved_create_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ target_absent_at_approved_snapshot
+      ∧ target_snapshot_matches_approved_snapshot
+      ∧ source_scope_snapshot_matches_approved_snapshot
+      ∧ approval_record.source_snapshot = source_snapshot_at_planning
+      ∧ approval_record.source_snapshot = hash(read_only_source_scope)
+      ∧ approved_action(operation = create, target = path) ∈ approved_actions
+  | deny_write: otherwise
   | constraint: ¬mutate(specs/) ∨ ¬mutate(implementation_root/) ∨ ¬mutate(existing_files)
 
 λ gybis-arch-distill_pre_tool_check(state, tool, path).
@@ -152,7 +164,23 @@ disable-model-invocation: true
 λ gybis-arch-distill_write_architecture(vsm_layers).
   action: write_architecture_file
   | step1: assemble(vsm_layers) → architecture_content
-  | step2: write(architecture.md, architecture_content)
+  | step2: resolved_create_scope ≔ concrete_paths({architecture.md}, snapshot_at_planning)
+  | source_snapshot_at_planning ≔ hash(read_only_source_scope)
+  | step3: proposed_action ≔ {owner: /gybis-arch-distill, operation: create, source: {specs/**/*.allium, implementation_root}, target: architecture.md, expected_effect: VSM_S5_S1_bootstrap}
+  | step4: ask_human("Approve this exact architecture.md create action for this invocation? (yes/no)") → approval
+  | approval = no
+      → human_declined ≔ true
+      ∧ outcome ≔ APPROVAL_DECLINED
+      ∧ approved_actions ≔ ∅
+      ∧ approval_record ≔ ∅
+      ∧ transition(WRITING_ARCH → APPROVAL_DECLINED)
+      ∧ deny_all_writes
+  | approval = yes → human_approved ≔ true
+  | approval = yes → approved_actions ≔ {proposed_action}
+  | approval = yes → approval_scope ≔ resolved_create_scope
+  | approval = yes → approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_create_scope, operation_types: {create}, source_snapshot: source_snapshot_at_planning, decision_timestamp}
+  | approval = yes → verify(architecture.md ¬∃) ∨ halt("Architecture target appeared; renewed ownership handoff required")
+  | step5: approval = yes → write(architecture.md, architecture_content)
   | constraint: write_allowed by tool_guard
   | precondition: state = WRITING_ARCH
   | output: architecture.md written
@@ -172,7 +200,11 @@ disable-model-invocation: true
   | check11: coherence(build_system, package_manager, ci_cd, deployment_method) = true
   | check12: contradiction_free(S1) = true
   | check13: confidence(S1) ≥ min_confidence_threshold
-  | gate: all_checks_pass → proceed ∨ halt("architecture invalid or S1 incomplete")
+  | check14: invoke(/gybis-arch-check, verification_mode = read_only_diagnostic, repair_mode = disabled) → owner_verification
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED}
+  | gate: all_checks_pass ∧ owner_verification = PASS → proceed
+      : (handoff({owner_skill: /gybis-arch-tend, artifact: architecture.md, reason: bootstrap_verification_failed, required_operation: modify, blocking: true, approval_required: true})
+         ∧ halt("architecture invalid or S1 incomplete; existing output requires separate owner approval"))
 
 λ gybis-arch-distill_fixed_point_loop(state).
   loop: ∀iteration:
@@ -182,7 +214,7 @@ disable-model-invocation: true
     | state = MERGING_S1 → write_architecture()
     | state = VERIFYING:
       - if verification_pass → transition(COMPLETE)
-      - if verification_fail → identify_gap() → refine_synthesis() → loop_back(ANALYSING_IMPLEMENTATION)
+      - if verification_fail → report_gap() → handoff_owner_correction() → halt()
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
   | rationale: iteratively refine VSM layers until architecture accurately reflects specs
 
@@ -208,17 +240,42 @@ disable-model-invocation: true
     | orientation_gaps: count
   | format: "Pass {n}: Synthesized {count} VSM layers, identified {patterns} patterns, populated {s1_count} S1 fields ({confidence} confidence), resolved {issues} issues"
 
+λ gybis-arch-distill_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create={architecture.md},modify=∅,delete=∅,rename=∅}∧undeclared_operation→deny
+  | bootstrap=/gybis-arch-distill create_only∧target_absent∧target=architecture.md∧after_owner=/gybis-arch-tend∨/gybis-arch-check; existing→halt_or_handoff∧append≠bootstrap∧repairs=∅∧other_or_meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)∧create_target_absent_at_start
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,source_snapshot,decision_timestamp}∧human_approved⇒record≠∅
+  | ∧lifecycle=current_invocation∧pre_write_snapshot_matches∧source_scope_snapshot_matches_approved_snapshot∧record.source_snapshot=source_snapshot_at_planning=hash(read_only_source_scope)
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(architecture.md)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+
 λ gybis-arch-distill_boundaries().
-  constraint: ¬generate(specs/**/*.allium)
+  input_scope ≔ {specs/**/*.allium, implementation_root, existing_read_only_evidence}
+  | read_only_source_scope ≔ input_scope
+  | output_scope ≔ exact_new_artifact(architecture.md)
+  | source_write_scope ≔ ∅
+  | human_resolution_scope ≔ output_artifact_only
+  | owned_artifacts ≔ {architecture.md}
+  | source_scope ≔ input_scope
+  | constraint: ¬generate(specs/**/*.allium)
   | constraint: ¬mutate(specs/**/*.allium)
   | constraint: ¬mutate(implementation_root/**)
   | constraint: ¬delete(existing_files)
   | constraint: ¬invoke(user-facing skills)
   | scope: architecture distillation only, including read-only implementation introspection
+  | bootstrap_exception: owner = /gybis-arch-distill ∧ target = architecture.md ∧ allowed_when = target_absent_at_start ∧ allowed_operation = create_only ∧ ownership_after_creation = /gybis-arch-tend ∨ /gybis-arch-check
 
 λ gybis-arch-distill_regression_contract(x).
   invariant: specs/**/*.allium ¬modified ∧ ¬deleted
   | invariant: implementation_root/** ¬modified ∧ ¬deleted
+  | invariant: source_scope_after = source_scope_snapshot
   | invariant: gybis-allium-gate(specs/) = true → remains true throughout
   | invariant: ∀generated_layer ∈ architecture.md: valid_lambda(layer) = true
   | invariant: architecture.md ¬exists_before → exists_after ∧ valid(S5...S1)
@@ -226,6 +283,6 @@ disable-model-invocation: true
 
 λ gybis-arch-distill_deliver(x).
   report: {architecture.md written, S1_provenance_count}
-  | handoff: run /gybis-arch-check to validate
-  | return(complete = true)
-  
+  | handoff: {owner_skill: /gybis-arch-check, artifact: architecture.md, reason: validate_bootstrap, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | return(outcome = owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS)
+

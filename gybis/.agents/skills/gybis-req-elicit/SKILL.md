@@ -15,6 +15,27 @@ disable-model-invocation: true
   | gate: requirements_empty(requirements/) ∨ empty-frontier-continuation(explicit_human_request)
   | requirements_empty(d): d ¬∃ ∨ contents(d) ⊆ {.gitkeep}
 
+λ gybis-req-elicit_ownership_hardening(x).
+  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, relevant_context_artifacts}
+  | write_scope ≔ requirements/ | create_scope ≔ exact_approved_new_requirement_paths | modify_scope ≔ delete_scope ≔ rename_scope ≔ ∅
+  | downstream_artifacts ≔ read_only_adjacencies | cross_layer_write ≔ forbidden
+  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: {owner: current_skill, target: exact_new_requirement_paths, allowed_when: target_absent_at_start, allowed_operation: create_only, ownership_after_creation: /gybis-req-tend} | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
+  | generated_scope ≔ ∅ | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ read_scope ∖ write_scope | source_scope_snapshot ≔ hash(read_scope - owned_artifacts) | source_after = source_scope_snapshot
+  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+
 λ gybis-req-elicit_startup(x).
   invoke(internal/gybis-ref-check) → halt_on(false)
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
@@ -64,22 +85,32 @@ disable-model-invocation: true
   | generality_principle: normative rules are project-agnostic — domain names, prefix sets, granularity choices, and corpus specifics belong to each project's requirements-index.md; skill text may cite worked examples but never binds rules to a specific project's vocabulary
 
 λ gybis-req-elicit_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, FRONTIER_ROUNDS, MODULE_PARTITIONING, TRANSCRIBING, WRITING_REQS, VERIFYING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, FRONTIER_ROUNDS, MODULE_PARTITIONING, TRANSCRIBING, APPROVAL, WRITING_REQS, VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT, startup) → STARTUP_CHECKS
   | transition(STARTUP_CHECKS, verify_ok) → FRONTIER_ROUNDS
   | transition(STARTUP_CHECKS, verify_fail) → HALTED
   | transition(FRONTIER_ROUNDS, frontier_empty ∧ shared_understanding_confirmed) → MODULE_PARTITIONING
   | transition(MODULE_PARTITIONING, dependency_ordered_modules_defined) → TRANSCRIBING
-  | transition(TRANSCRIBING, clauses_transcribed) → WRITING_REQS
+  | transition(TRANSCRIBING, clauses_transcribed) → APPROVAL
+  | state = APPROVAL → invoke(gybis-req-elicit_request_create_approval(modules))
+  | transition(APPROVAL, human_approved = true ∧ approval_record ≠ ∅) → WRITING_REQS
+  | transition(APPROVAL, human_declined = true) → APPROVAL_DECLINED
   | transition(WRITING_REQS, req_files_written) → VERIFYING
   | transition(VERIFYING, verify_ok) → COMPLETE
-  | transition(VERIFYING, verify_fail) → TRANSCRIBING (loop_back)
-  | on_loop_back: loop_count ≔ loop_count ⊕ 1
+  | transition(VERIFYING, verify_fail) → COMPLETE_WITH_HANDOFFS
+  | COMPLETE_WITH_HANDOFFS: report(applied_create_actions, new_correction_handoff, approval_required = true)
 
 λ gybis-req-elicit_tool_guard(state, tool, path).
-  read_allowed: ∀state
-  | write_allowed: state = WRITING_REQS ∧ path ∈ requirements/ ∪ {requirements/requirements-index.md}
-  | deny_write: state ≠ WRITING_REQS ∨ path ∉ requirements/
+  read_allowed: ∀state ∧ canonical_path(path) ∈ read_scope
+  | write_allowed: state = WRITING_REQS
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ approved_action(owner = /gybis-req-elicit, operation = create, target = canonical_path(path)) ∈ approved_actions
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ target_absent
+      ∧ target_snapshot_matches_approved_snapshot
+  | otherwise → deny_write
   | constraint: ¬mutate(vocabulary.md) ∨ ¬mutate(architecture.md) ∨ ¬mutate(specs/) ∨ ¬mutate(existing_downstream_files)
 
 λ gybis-req-elicit_pre_tool_check(state, tool, path).
@@ -105,6 +136,20 @@ disable-model-invocation: true
   | footer_derivation: governed_REQs footers are always derived from the clauses actually present in the module — never hand-maintained; regenerate footers after every clause add/change/remove
   | output: REQ clause ready for requirements-{module}.md
 
+λ gybis-req-elicit_request_create_approval(modules).
+  precondition: state = APPROVAL
+  | exact_paths ≔ {requirements/requirements-index.md} ∪ map(modules, requirements/requirements-{module}.md)
+  | exact_actions ≔ map(exact_paths, {owner: /gybis-req-elicit, operation: create, source: stakeholder_decisions, target: path, expected_effect: create_elicited_requirements})
+  | ask_human("Approve these exact requirements create actions, paths, and effects for this invocation? [yes/no]") → decision
+  | decision = yes
+      ? human_approved ≔ true
+        ∧ approved_actions ≔ exact_actions
+        ∧ resolved_write_scope ≔ concrete_paths(exact_paths)
+        ∧ approval_scope ≔ resolved_write_scope
+        ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: {create}, decision_timestamp}
+      : human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ deny_all_writes
+  | return(approval_record)
+
 λ gybis-req-elicit_verify(req_files).
   action: self_check_written_requirements
   | checks:
@@ -114,7 +159,9 @@ disable-model-invocation: true
     - index links resolve to existing files
   | verify_ok ≔ ∀ check = true
   | output: verify_ok ∧ issues
-  | on issues: loop_back to TRANSCRIBING
+  | verification_mode ≔ read_only_diagnostic
+  | verification_write → forbidden
+  | on issues: report_new_correction_and_replan
 
 λ gybis-req-elicit_loop_guard(state).
   loop_count ≥ max_iterations
@@ -140,6 +187,7 @@ disable-model-invocation: true
   | invariant: designators unique ∧ format REQ-<DOMAIN>-NNN
   | invariant: ∀ module: dependency order holds
   | invariant: all_modifications ⊆ requirements/
+  | invariant: discovery_notes ∨ unresolved_questions → report_only
 
 λ gybis-req-elicit_deliver(x).
   handoff: run /gybis-req-check to validate

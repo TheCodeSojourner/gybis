@@ -15,9 +15,9 @@ disable-model-invocation: true
   | _loop_role: take_action
   | completeness: no_duplicate_conclusion_until(complete_requirement_clause_scan ∧ complete_architecture_span_scan ∧ evidence_accounted)
   | outcome: findings = ∅ → report(NO_DUPLICATION_FOUND) ∧ stop
-  | outcome: findings ≠ ∅ → present(findings ∧ before_after_upsert) ∧ ask_one("Approve addressing all listed issues? (yes/no)")
+  | outcome: findings ≠ ∅ → present(findings ∧ before_after_upsert) ∧ ask_one("Approve these exact architecture-only actions for this invocation? (yes/no)")
   | outcome: approval = yes → apply_only_approved_architecture_upsert
-  | outcome: approval = no → report(ISSUES_REPORTED_NOT_CHANGED) ∧ apply_no_mutations
+  | outcome: approval = no → outcome = APPROVAL_DECLINED ∧ report(ISSUES_REPORTED_NOT_CHANGED) ∧ apply_no_mutations
 
 λ gybis-arch-migrate_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
@@ -51,7 +51,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode = interactive) → halt("Architecture migration requires interactive mode")
 
 λ gybis-arch-migrate_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_REQUIREMENTS, READING_ARCHITECTURE, CLASSIFYING_STATEMENTS, BUILDING_MIGRATION_PLAN, DRY_RUN, APPROVAL_GATE, APPLYING_APPROVED_CHANGES, VERIFYING_MIGRATION, GENERATING_REPORT, COMPLETE, CANCELLED, REPORT_ONLY, BLOCKED}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_REQUIREMENTS, READING_ARCHITECTURE, CLASSIFYING_STATEMENTS, BUILDING_MIGRATION_PLAN, DRY_RUN, APPROVAL_GATE, APPLYING_APPROVED_CHANGES, VERIFYING_MIGRATION, GENERATING_REPORT, COMPLETE, APPROVAL_DECLINED, CANCELLED, REPORT_ONLY, BLOCKED}
   | INIT: migration_passes ≔ 0 ∧ outcome ≔ unresolved ∧ applied_actions ≔ ∅ ∧ blocked_actions ≔ ∅ ∧ pending_approved_actions ≔ ∅
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
@@ -63,22 +63,30 @@ disable-model-invocation: true
   | transition(DRY_RUN → REPORT_ONLY) only_if(no_mutations_needed = true ∨ report_only_conflicts = true)
   | transition(DRY_RUN → APPROVAL_GATE) only_if(mutable_actions ∃)
   | transition(APPROVAL_GATE → APPLYING_APPROVED_CHANGES) only_if(human_approved = true ∧ pending_approved_actions ∃)
-  | transition(APPROVAL_GATE → CANCELLED) only_if(human_declined = true ∧ pending_approved_actions = ∅)
+  | transition(APPROVAL_GATE → APPROVAL_DECLINED) only_if(human_declined = true ∧ pending_approved_actions = ∅)
   | transition(APPLYING_APPROVED_CHANGES → VERIFYING_MIGRATION) only_if(application_attempt_complete = true)
   | transition(VERIFYING_MIGRATION → GENERATING_REPORT) only_if(verification_complete = true ∨ migration_passes ≥ max_migration_passes)
   | transition(VERIFYING_MIGRATION → GENERATING_REPORT) only_if(blocked_actions ∃ ∨ unprocessed_actions ∃)
   | transition(GENERATING_REPORT → COMPLETE) only_if(report_generated = true ∧ outcome = MIGRATION_COMPLETE)
   | transition(GENERATING_REPORT → REPORT_ONLY) only_if(report_generated = true ∧ outcome ∈ {NO_DUPLICATION_FOUND, REPORT_ONLY_CONFLICTS})
-  | transition(GENERATING_REPORT → CANCELLED) only_if(report_generated = true ∧ outcome = MIGRATION_CANCELLED)
+  | transition(GENERATING_REPORT → APPROVAL_DECLINED) only_if(report_generated = true ∧ outcome = APPROVAL_DECLINED)
   | transition(GENERATING_REPORT → BLOCKED) only_if(report_generated = true ∧ outcome ∈ {MIGRATION_BLOCKED, SNAPSHOT_MISMATCH})
   | transition(REPORT_ONLY → COMPLETE) only_if(report_consumed = true)
   | max_migration_passes ≔ 3
 
 λ gybis-arch-migrate_tool_guard(state, tool, path).
   state ∈ {READING_REQUIREMENTS, READING_ARCHITECTURE, CLASSIFYING_STATEMENTS, BUILDING_MIGRATION_PLAN, DRY_RUN, APPROVAL_GATE, VERIFYING_MIGRATION, GENERATING_REPORT}
-    → allow(read(path))
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
   | state = APPLYING_APPROVED_CHANGES
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = architecture.md ∧ human_approved = true ∧ approved_action_for_current_span_exists = true)
+    → allow(read(path)) ∧ allow(modify(path)) only_if(
+        path = architecture.md
+        ∧ human_approved = true
+        ∧ approval_record ∃
+        ∧ approved_action(operation = modify, target = path) ∈ approved_actions
+        ∧ path ∈ resolved_write_scope
+        ∧ path ∈ approval_scope
+        ∧ target_snapshot_matches_approved_snapshot
+      )
   | otherwise → deny(write(path))
 
 λ gybis-arch-migrate_pre_tool_check(state, tool, path).
@@ -393,15 +401,23 @@ disable-model-invocation: true
         ∧ present("Unified diff / before-after spans:" ⊕ migration_plan.before_after_previews)
         ∧ present("Report-only requirement conflicts:" ⊕ migration_plan.requirement_change_actions)
         ∧ present("Report-only unresolved findings:" ⊕ migration_plan.investigative_actions)
-        ∧ ask_one("Approve addressing all listed issues? (yes/no)") → address_all_approval
+        ∧ ask_one("Approve these exact architecture-only actions, resolved architecture.md spans, operations, and effects for this invocation? (yes/no)") → address_all_approval
   | address_all_approval = yes
       → approved_mutations ≔ mutable_actions
   | address_all_approval = no
       → approved_mutations ≔ ∅
+      ∧ outcome ≔ APPROVAL_DECLINED
+      ∧ human_declined ≔ true
+      ∧ approved_actions ≔ ∅
+      ∧ approval_record ≔ ∅
+      ∧ approval_scope ≔ ∅
   | pending_approved_actions ≔ {action | action ∈ approved_mutations ∧ action ∉ migration_plan.conflict_resolution_actions}
   | human_approved = pending_approved_actions ∃
   | human_declined = pending_approved_actions = ∅
-  | approval_scope = if(human_approved): architecture.md else ∅
+  | approved_actions ≔ { {owner: /gybis-arch-migrate, operation: action.operation, source: action.source_span, target: architecture.md, expected_effect: action.approved_text ∨ action.operation} | action ∈ pending_approved_actions}
+  | resolved_write_scope ≔ concrete_paths({architecture.md}, migration_snapshot)
+  | approval_scope = if(human_approved): resolved_write_scope else ∅
+  | human_approved = true → approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: distinct(approved_actions.operation), decision_timestamp}
   | return(approval_scope)
 
 λ gybis-arch-migrate_apply_plan(pending_approved_actions).
@@ -424,7 +440,9 @@ disable-model-invocation: true
   | return({applied_actions, blocked_actions, unprocessed_actions, application_attempt_complete})
 
 λ gybis-arch-migrate_verify_migration(architecture_model).
-  invoke(gybis-arch-check_startup) → startup_valid
+  verification_mode ≔ read_only_diagnostic
+  | gybis-arch-check.repair_mode ≔ disabled
+  | invoke(gybis-arch-check_startup) → startup_valid
   | read(architecture.md) → migrated_architecture_content
   | parse(migrated_architecture_content) → migrated_arch_model
   | invoke(gybis-arch-migrate_classify_architecture(migrated_arch_model, requirements_model)) → migrated_classification
@@ -451,6 +469,7 @@ disable-model-invocation: true
       ∧ constraints_valid ∧ complement_valid ∧ links_valid ∧ vsm_valid
       ∧ vocabulary_valid ∧ scope_valid ∧ scope_snapshot_valid ∧ architecture_change_attribution_valid
       ∧ semantic_duplications_removed ∧ unresolved_findings_resolved
+  | owner_verification ≔ verification_complete = true ? PASS : (structure_result = malformed ∨ coherence_result = unavailable ? MALFORMED : FAIL)
   | verification_failed ≔ ¬verification_complete
   | return({
       verification_complete,
@@ -486,7 +505,7 @@ disable-model-invocation: true
   | dry_run_result.report_only_conflicts = true
     ? outcome ≔ REPORT_ONLY_CONFLICTS
   | human_declined = true
-    ? outcome ≔ MIGRATION_CANCELLED
+    ? outcome ≔ APPROVAL_DECLINED
   | snapshot_matches_outside_architecture(migration_snapshot) = false
     ? outcome ≔ SNAPSHOT_MISMATCH
   | blocked_actions ∃ ∨ unprocessed_actions ∃ ∨ migration_passes ≥ max_migration_passes
@@ -499,7 +518,7 @@ disable-model-invocation: true
         ? "NO_DUPLICATION_FOUND: complete architecture and requirement scans found no stakeholder requirement duplication."
       : outcome = MIGRATION_COMPLETE
         ? "MIGRATION_COMPLETE: approved architecture issues were addressed and fixed-point verification passed."
-      : outcome = MIGRATION_CANCELLED
+      : outcome = APPROVAL_DECLINED
         ? "ISSUES_REPORTED_NOT_CHANGED: the human declined the single approval to address the listed issues."
       : outcome = REPORT_ONLY_CONFLICTS
         ? "ISSUES_TO_ADDRESS_REPORT_ONLY: observable-behavior conflicts or unresolved findings require requirement-layer follow-up."
@@ -622,8 +641,28 @@ disable-model-invocation: true
   | reference_reading ≔ internal/reference/vsm-guide.md ∧ internal/reference/recommended-loops.md
   | return(integration_contract_verified)
 
+λ gybis-arch-migrate_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create=∅,modify={architecture.md},delete=∅,rename=∅}∧undeclared_operation→deny
+  | bootstrap_exception=∅∧deterministic_repair_classes=∅∧semantic_or_ambiguous_or_meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,decision_timestamp}∧human_approved⇒record≠∅∧lifecycle=current_invocation∧create_target_absent∧pre_write_snapshot_matches
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(architecture.md)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+
 λ gybis-arch-migrate_boundaries().
-  ¬ modify(requirements/)
+  owned_artifacts ≔ {"architecture.md"}
+  | read_scope ≔ {requirements/, architecture.md, vocabulary.md, specs/, implementation, tests/}
+  | read_only_source_scope ≔ read_scope \ owned_artifacts
+  | write_scope ≔ owned_artifacts
+  | source_scope_snapshot ≔ hash({requirements/, vocabulary.md, specs/, implementation, tests/})
+  | ¬ modify(requirements/)
   | ¬ modify(vocabulary.md)
   | ¬ modify(specs/)
   | ¬ modify(implementation)
@@ -633,6 +672,7 @@ disable-model-invocation: true
   | ¬ delete(architecture.md)
   | write_authority = {architecture.md}
   | report_only(requirements_change_question)
+  | handoff(spec_or_implementation_change, exact_owner)
 
 λ gybis-arch-migrate_regression_contract(x).
   invariant: architecture.md ∃ throughout
@@ -660,10 +700,10 @@ disable-model-invocation: true
   | invariant: no_findings = ∅ → report_exact("NO_DUPLICATION_FOUND") ∧ stop_without_upsert
   | invariant: findings ≠ ∅ → present(finding_summary ∧ before_after_preview) ∧ ask_one("Approve addressing all listed issues? (yes/no)")
   | invariant: approval = yes → apply_all_mutable_approved_issues
-  | invariant: approval = no → report("ISSUES_REPORTED_NOT_CHANGED") ∧ apply_no_mutations
+  | invariant: approval = no → outcome = APPROVAL_DECLINED ∧ report("ISSUES_REPORTED_NOT_CHANGED") ∧ apply_no_mutations
 
 λ gybis-arch-migrate_deliver(x).
   report: {outcome, finding_summary, migration_summary, requirement_accounting, unresolved_items, blocked_actions, verification_status}
-  | handoff: outcome = MIGRATION_COMPLETE → run /gybis-arch-check
-  | handoff: outcome = REPORT_ONLY_CONFLICTS → run /gybis-req-weed for requirements-change questions
-  | handoff: outcome = MIGRATION_BLOCKED → investigate or repeat only after renewed approval
+  | handoff: outcome = MIGRATION_COMPLETE → {owner_skill: /gybis-arch-check, artifact: architecture.md, reason: verify_migration, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | handoff: outcome = REPORT_ONLY_CONFLICTS → {owner_skill: /gybis-req-weed, artifact: exact_requirement_path, reason: requirements_change_question, required_operation: modify, blocking: true, approval_required: true}
+  | handoff: outcome = MIGRATION_BLOCKED → {owner_skill: exact_owner, artifact: exact_blocked_path, reason: investigate_or_replan, required_operation: investigate, blocking: true, approval_required: true}

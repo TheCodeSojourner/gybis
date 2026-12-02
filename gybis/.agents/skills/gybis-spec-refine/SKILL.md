@@ -13,6 +13,38 @@ disable-model-invocation: true
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ explicit_human_mode_selection() ≡ true
   | fail_closed: missing_human_mode_selection → halt("Human mode selection is required")
 
+λ gybis-spec-refine_authority(x).
+  scope ≔ {owned: resolved_selected_specs, read: specs/**/*.allium ∪ requirements/ ∪ vocabulary.md ∪ architecture.md ∪ tests ∪ implementation,
+    create: resolved_approved_new_specs, modify: resolved_approved_specs, delete: resolved_approved_deleted_specs,
+    rename: resolved_approved_rename_pairs, generated: declared_command_output, delivery: ∅}
+  | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | create_scope ≔ scope.create | modify_scope ≔ scope.modify
+  | delete_scope ≔ scope.delete | rename_scope ≔ scope.rename | write_scope ≔ create_scope ∪ modify_scope ∪ delete_scope ∪ rename_scope
+  | canonical_write_scope ≔ canonical(write_scope)
+  | source_write_scope ≔ scope.read - scope.owned | downstream_artifacts ≔ read_only ∧ cross_layer_write ≔ forbidden
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval ≔ {action: {owner: /gybis-spec-refine, operation, source, target, expected_effect},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(create ∪ modify ∪ delete ∪ rename, snapshot_at_planning),
+    types: operation_types, record: {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | delete/rename → explicit_action_approval | ∀ action: action ∈ approval.actions ∧ stable(action, target, input)
+  | approval.scope = approval.paths ∧ lifecycle = current_invocation | interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: operation_declared ∧ canonical(target) ∈ canonical(resolved_write_scope) ∧ snapshots_match(target, input)
+    ∧ (new target → target ↦ specs/{domain}/*.allium) | undeclared/conflict/traversal → deny
+  | deterministic_repair_classes ≔ {formatting, readability_cleanup, warning_cleanup}
+    | outside → approval_or_handoff
+  | side_effectful(tool) → resolved_scope_check | delegate/read_only_child → child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | parent_approval → may_narrow_only | hidden/generated/new_target → explicit_authority_or_stop
+  | VERIFYING_VALIDITY ∨ VERIFYING_OBLIGATIONS → diagnostic_read_only ∧ owning_check.repair_mode = disabled ∧ deny(write)
+  | failure → report({applied, failed, remaining}) ∧ reverify(applied) ∧ remaining_approval = ∅
+  | repeated: effect_satisfied → no_write ∧ semantic_duplicate/marker → violation
+  | source_hash(source_write_scope) unchanged | generated_output_not_authorized(source_write_scope) ∧ cleanup → explicit_operation
+  | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: ∅
+
 λ gybis-spec-refine_loop_role(x).
   role: maintain(spec_hygiene)
   | meaning: reorganize a valid spec tree so humans and AI can understand, navigate, and evolve it more easily without changing intended behavior
@@ -52,7 +84,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive, autonomous}) → halt("Invalid mode selection")
 
 λ gybis-spec-refine_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_SPECS, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_OBLIGATIONS, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_SPECS, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_OBLIGATIONS, APPROVAL_REQUIRED, COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true ∧ mode_selected_explicit = true)
   | transition(STARTUP_CHECKS → READING_SPECS) only_if(startup_checks = true)
@@ -63,19 +95,30 @@ disable-model-invocation: true
   | transition(APPROVAL_GATE → APPLYING_REFINEMENTS) only_if(approved_changes ∃)
   | transition(APPLYING_REFINEMENTS → VERIFYING_VALIDITY) only_if(changes_applied = true)
   | transition(VERIFYING_VALIDITY → VERIFYING_OBLIGATIONS) only_if(validity = true)
-  | transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS) only_if(validity = false)
+  | transition(VERIFYING_VALIDITY → APPROVAL_REQUIRED) only_if(validity = false)
+      ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
   | transition(VERIFYING_OBLIGATIONS → COMPLETE) only_if(obligation_preservation = true)
-  | transition(VERIFYING_OBLIGATIONS → PROPOSING_REFINEMENTS) only_if(obligation_preservation = false)
+  | transition(VERIFYING_OBLIGATIONS → APPROVAL_REQUIRED) only_if(obligation_preservation = false)
+      ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+  | transition(APPROVAL_REQUIRED → APPROVAL_GATE) only_if(new_correction_plan ∃)
+  | transition(APPROVAL_REQUIRED → COMPLETE_WITH_HANDOFFS) only_if(owner_handoff)
+  | transition(APPROVAL_REQUIRED → BLOCKED) only_if(no_new_plan ∨ unresolved_failure)
+  | transition(APPROVAL_REQUIRED → HALTED) only_if(unsafe_failure)
 
 λ gybis-spec-refine_tool_guard(state, tool, path).
-  state = READING_SPECS ∨ state = ANALYZING_STRUCTURE ∨ state = PROPOSING_REFINEMENTS ∨ state = CLASSIFYING_IMPACT ∨ state = APPROVAL_GATE ∨ state = VERIFYING_VALIDITY ∨ state = VERIFYING_OBLIGATIONS
-    → allow(read(path))
+  allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
   | state = APPLYING_REFINEMENTS
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ⊆ specs/)
-  | operation ∈ {delete, rename}
-    → allow(operation(path)) only_if(state = APPLYING_REFINEMENTS ∧ path ⊆ specs/ ∧ mode = interactive ∧ breaking_cleanup_approved = true)
-  | ¬(state ∈ {READING_SPECS, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_OBLIGATIONS})
-    → deny(write(path))
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ action ∈ approved_actions
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ action.operation = operation
+      ∧ action.target = canonical_path(path)
+      ∧ target_snapshot_matches_approved_snapshot
+    → allow(operation(path))
+  | state ∈ {VERIFYING_VALIDITY, VERIFYING_OBLIGATIONS} → allow(read(path)) ∧ deny(write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-spec-refine_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -175,8 +218,13 @@ disable-model-invocation: true
          ? (approved_changes ≔ {c.proposal | c ∈ impact_report.classified_proposals}
             | ask_developer("Breaking cleanup present? " ⊕ impact_report.breaking_candidates ⊕ ". Approve delete/rename operations? (yes/no)") → breaking_approval
             | breaking_cleanup_approved ≔ (breaking_approval = yes))
-         : halt("Refinement not approved"))
-  | return(approved_changes ∧ breaking_cleanup_approved)
+         : transition(APPROVAL_GATE → APPROVAL_DECLINED))
+  | approved_changes ∃ → human_approved ≔ true
+  | approved_actions ≔ map(approved_changes, {owner: /gybis-spec-refine, operation, source, target, expected_effect})
+  | resolved_write_scope ≔ concrete_paths(map(approved_actions, target))
+  | approval_scope ≔ resolved_write_scope
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: map(approved_actions, operation), decision_timestamp}
+  | return(approved_changes ∧ breaking_cleanup_approved ∧ approved_actions ∧ approval_record)
 
 λ gybis-spec-refine_apply_changes(approved_changes, breaking_cleanup_approved, mode).
   ∀ change ∈ approved_changes:
@@ -216,13 +264,17 @@ disable-model-invocation: true
   state = VERIFYING_VALIDITY
     → validity = true
         ? transition(VERIFYING_VALIDITY → VERIFYING_OBLIGATIONS)
-        : (transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (report(new_findings)
+           ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+           ∧ transition(VERIFYING_VALIDITY → APPROVAL_REQUIRED)
+           ∧ remaining_approval = ∅ ∧ loop_count ≔ loop_count ⊕ 1)
   | state = VERIFYING_OBLIGATIONS
     → obligation_preservation = true
         ? transition(VERIFYING_OBLIGATIONS → COMPLETE)
-        : (transition(VERIFYING_OBLIGATIONS → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (report(new_findings)
+           ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+           ∧ transition(VERIFYING_OBLIGATIONS → APPROVAL_REQUIRED)
+           ∧ remaining_approval = ∅ ∧ loop_count ≔ loop_count ⊕ 1)
 
 λ gybis-spec-refine_loop_guard(state).
   loop_count ≥ max_iterations

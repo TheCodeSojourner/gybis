@@ -34,7 +34,7 @@ disable-model-invocation: true
   m ∈ {interactive, autonomous}
   | default: interactive (informational_only; never auto-selected)
   | mode_interactive: AI proposes structural refinements and waits for human approval before applying them
-  | mode_autonomous: AI applies refinements without human approval, restricted to scope = safe_only (safe non-breaking hygiene; no rename or delete operations)
+  | mode_autonomous: AI executes only exact, currently approved nonbreaking actions, restricted to scope = safe_only (safe hygiene; no rename or delete operations)
   | scope: autonomous ⇒ safe_only
   | require_explicit: ¬explicit(mode_choice) → halt("Refine mode must be explicitly selected by human")
 
@@ -50,7 +50,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive, autonomous}) → halt("Invalid mode selection")
 
 λ gybis-arch-refine_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_DEPENDENCY_PRESERVATION, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, READING_ARCH, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_DEPENDENCY_PRESERVATION, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true ∧ mode_selected_explicit = true)
   | transition(STARTUP_CHECKS → READING_ARCH) only_if(startup_checks = true)
@@ -59,21 +59,30 @@ disable-model-invocation: true
   | transition(PROPOSING_REFINEMENTS → CLASSIFYING_IMPACT) only_if(refinement_proposals ∃)
   | transition(CLASSIFYING_IMPACT → APPROVAL_GATE) only_if(impact_report ∃)
   | transition(APPROVAL_GATE → APPLYING_REFINEMENTS) only_if(approved_changes ∃)
+  | transition(APPROVAL_GATE → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(APPLYING_REFINEMENTS → VERIFYING_VALIDITY) only_if(changes_applied = true)
   | transition(VERIFYING_VALIDITY → VERIFYING_DEPENDENCY_PRESERVATION) only_if(validity = true)
-  | transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS) only_if(validity = false)
+  | transition(VERIFYING_VALIDITY → COMPLETE_WITH_HANDOFFS) only_if(validity = false)
   | transition(VERIFYING_DEPENDENCY_PRESERVATION → COMPLETE) only_if(dependency_preservation = true)
-  | transition(VERIFYING_DEPENDENCY_PRESERVATION → PROPOSING_REFINEMENTS) only_if(dependency_preservation = false)
+  | transition(VERIFYING_DEPENDENCY_PRESERVATION → COMPLETE_WITH_HANDOFFS) only_if(dependency_preservation = false)
 
 λ gybis-arch-refine_tool_guard(state, tool, path).
   state ∈ {READING_ARCH, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, VERIFYING_VALIDITY, VERIFYING_DEPENDENCY_PRESERVATION}
-    → allow(read(path))
+    ∧ path ∈ read_scope
+    → allow(read(path)) ∧ deny(write(path))
   | state = APPLYING_REFINEMENTS
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = architecture.md)
+    ∧ human_approved = true
+    ∧ approval_record ≠ ∅
+    ∧ path = "architecture.md"
+    ∧ canonical_path(path) ∈ canonical_write_scope
+    ∧ canonical_path(path) ∈ resolved_write_scope
+    ∧ canonical_path(path) ∈ approval_scope
+    ∧ approved_action(operation = modify, target = path) ∈ approved_actions
+    ∧ target_snapshot_matches_approved_snapshot
+    → allow(read(path)) ∧ allow(modify(path))
   | operation ∈ {delete, rename}
     → deny(operation(path))
-  | ¬(state ∈ {READING_ARCH, ANALYZING_STRUCTURE, PROPOSING_REFINEMENTS, CLASSIFYING_IMPACT, APPROVAL_GATE, APPLYING_REFINEMENTS, VERIFYING_VALIDITY, VERIFYING_DEPENDENCY_PRESERVATION})
-    → deny(write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-arch-refine_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -158,16 +167,24 @@ disable-model-invocation: true
 λ gybis-arch-refine_approval_gate(impact_report, mode).
   mode = autonomous
     ? (verify(impact_report.breaking_candidates = ∅) ∧ verify(impact_report.unknown_candidates = ∅)
+       | proposed_actions ≔ { {owner: /gybis-arch-refine, operation: modify, source: proposal.source, target: architecture.md, expected_effect: proposal.change} | proposal ∈ impact_report.classified_proposals}
+       | ask_developer("Approve these exact nonbreaking architecture actions for this invocation? " ⊕ proposed_actions ⊕ " (yes/no)") → approval
+       | approval = yes ∨ (human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ transition(APPROVAL_GATE → APPROVAL_DECLINED))
        | approved_changes ≔ {c.proposal | c ∈ impact_report.classified_proposals}
        | breaking_cleanup_approved ≔ false)
   | mode = interactive
-    ? (ask_developer("Proposed architecture refinements: " ⊕ impact_report.classified_proposals ⊕ ". Apply approved set? (yes/no)") → approval
+    ? (ask_developer("Approve these exact architecture actions, resolved path architecture.md, operations, and expected effects for this invocation: " ⊕ impact_report.classified_proposals ⊕ "? (yes/no)") → approval
        | approval = yes
          ? (approved_changes ≔ {c.proposal | c ∈ impact_report.classified_proposals}
-            | ask_developer("Breaking or dependency-impact changes present? " ⊕ impact_report.breaking_candidates ⊕ ". Approve them? (yes/no)") → breaking_approval
+            | ask_developer("Approve the exact listed breaking/dependency actions separately? " ⊕ impact_report.breaking_candidates ⊕ " (yes/no)") → breaking_approval
             | breaking_cleanup_approved ≔ (breaking_approval = yes))
-         : halt("Refinement not approved"))
-  | return(approved_changes ∧ breaking_cleanup_approved)
+         : (human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ transition(APPROVAL_GATE → APPROVAL_DECLINED)))
+  | human_approved ≔ true
+  | approved_actions ≔ { {owner: /gybis-arch-refine, operation: modify, source: exact_source_span, target: architecture.md, expected_effect: change.change} | change ∈ approved_changes}
+  | resolved_write_scope ≔ concrete_paths({architecture.md})
+  | approval_scope ≔ resolved_write_scope
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths: {architecture.md}, operation_types: {modify}, decision_timestamp}
+  | return(approved_changes ∧ breaking_cleanup_approved ∧ approval_record)
 
 λ gybis-arch-refine_apply_changes(approved_changes, breaking_cleanup_approved, mode).
   ∀ change ∈ approved_changes:
@@ -191,6 +208,8 @@ disable-model-invocation: true
     })
 
 λ gybis-arch-refine_verify_validity(x).
+  verification_mode ≔ read_only_diagnostic
+  | repair_mode ≔ disabled
   read(architecture.md) → refined_content
   | parse(refined_content.{S5, S4, S3, S2, S1}) → refined_layers ∨ return(validity = false)
   | verify(S5, S4, S3, S2, S1 ∃) → layers_present
@@ -201,6 +220,7 @@ disable-model-invocation: true
 λ gybis-arch-refine_verify_dependency_preservation(before_fingerprint).
   invoke(gybis-arch-refine_read_architecture) → refined_architecture
   | invoke(gybis-arch-refine_compute_dependency_fingerprint(refined_architecture)) → after_fingerprint
+  | owner_verification ≔ before_fingerprint = after_fingerprint ∧ validity = true ? PASS : FAIL
   | before_fingerprint = after_fingerprint
     → return(dependency_preservation = true)
   | before_fingerprint ≠ after_fingerprint
@@ -210,13 +230,13 @@ disable-model-invocation: true
   state = VERIFYING_VALIDITY
     → validity = true
         ? transition(VERIFYING_VALIDITY → VERIFYING_DEPENDENCY_PRESERVATION)
-        : (transition(VERIFYING_VALIDITY → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (transition(VERIFYING_VALIDITY → COMPLETE_WITH_HANDOFFS)
+           ∧ remaining_approval = ∅)
   | state = VERIFYING_DEPENDENCY_PRESERVATION
     → dependency_preservation = true
         ? transition(VERIFYING_DEPENDENCY_PRESERVATION → COMPLETE)
-        : (transition(VERIFYING_DEPENDENCY_PRESERVATION → PROPOSING_REFINEMENTS)
-           ∧ loop_count ≔ loop_count ⊕ 1)
+        : (transition(VERIFYING_DEPENDENCY_PRESERVATION → COMPLETE_WITH_HANDOFFS)
+           ∧ remaining_approval = ∅)
 
 λ gybis-arch-refine_loop_guard(state).
   loop_count ≥ max_iterations
@@ -229,8 +249,29 @@ disable-model-invocation: true
   | breaking ≔ card(impact_report.breaking_candidates)
   | report("Pass " ⊕ pass_num ⊕ ": proposed=" ⊕ proposed ⊕ " approved=" ⊕ approved ⊕ " breaking=" ⊕ breaking)
 
+λ gybis-arch-refine_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create=∅,modify={architecture.md},delete=∅,rename=∅}∧undeclared_operation→deny∧bootstrap_exception=∅
+  | deterministic_repairs={normalize_section_order,normalize_heading_format,normalize_whitespace,duplicate_whitespace,cross_reference_label_formatting}∧repair_not_in_set∨meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,decision_timestamp}∧human_approved⇒record≠∅∧lifecycle=current_invocation∧create_target_absent∧pre_write_snapshot_matches
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(architecture.md)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+
 λ gybis-arch-refine_boundaries().
-  ¬ modify(vocabulary.md)
+  owned_artifacts ≔ {"architecture.md"}
+  | read_scope ≔ {architecture.md, vocabulary.md, internal/reference/}
+  | read_only_source_scope ≔ {vocabulary.md, internal/reference/}
+  | write_scope ≔ owned_artifacts
+  | downstream_artifacts ≔ {requirements/, vocabulary.md, specs/, implementation, upstream/}
+  | cross_layer_write ≔ forbidden
+  | ¬ modify(vocabulary.md)
   | ¬ modify(specs/)
   | ¬ modify(implementation)
   | ¬ modify(upstream/)
@@ -246,8 +287,9 @@ disable-model-invocation: true
   | invariant: breaking_or_dependency_impact changes require interactive approval
   | invariant: dependency fingerprint unchanged at completion unless explicitly approved in interactive mode
   | invariant: convergence problems halt and route to /gybis-arch-weed
+  | invariant: verification findings create a new plan and renewed approval; no previous approval is inherited
 
 λ gybis-arch-refine_deliver(x).
   report: {refinements_applied, dependency_preservation_status}
-  | handoff: run /gybis-arch-check to confirm convergence
-  | return(complete = true)
+  | handoff: {owner_skill: /gybis-arch-check, artifact: architecture.md, reason: confirm_convergence, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | return(outcome = owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS)

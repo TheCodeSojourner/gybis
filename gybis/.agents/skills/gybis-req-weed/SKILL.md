@@ -12,6 +12,28 @@ disable-model-invocation: true
   | interaction: interactive
   | gate: requirements/ ∃ ∧ (vocabulary.md ∃ ∨ architecture.md ∃ ∨ specs/**/*.allium ∃ ∨ tests ∃)
 
+λ gybis-req-weed_ownership_hardening(x).
+  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation} | write_scope ≔ requirements/
+  | create_scope ≔ ∅ | modify_scope ≔ exact_resolved_approved_requirements_paths | delete_scope ≔ rename_scope ≔ ∅
+  | downstream_artifacts ≔ read_only_adjacencies | cross_layer_write ≔ forbidden
+  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: not_applicable_existing_requirements_repair_only | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
+  | generated_scope ≔ ∅ | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation
+  | protected_source_scope ≔ read_scope ∖ write_scope | source_scope_snapshot ≔ hash(protected_source_scope) | source_scope_after = source_scope_snapshot
+  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+
 λ gybis-req-weed_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
@@ -34,7 +56,7 @@ disable-model-invocation: true
   | ¬(mode = interactive) → halt("Invalid mode selection")
 
 λ gybis-req-weed_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, COMPARING, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, COMPARING, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, CORRECTING, VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED}
   | transition(INIT → STARTUP_CHECKS) only_if(startup = true)
   | transition(STARTUP_CHECKS → COMPARING) only_if(startup_checks = true)
   | transition(COMPARING → IDENTIFYING_DIVERGENCES) only_if(comparison_complete = true)
@@ -44,15 +66,27 @@ disable-model-invocation: true
   | transition(RESOLVE_MODE_SELECTION → CORRECTING) only_if(resolve_mode ∈ {req, arch, spec, test, propagate, no_change_needed})
   | transition(RESOLVE_MODE_SELECTION → IDENTIFYING_DIVERGENCES) only_if(resolve_mode ∈ {investigate, skip} ∧ decision_recorded = true)
   | transition(CORRECTING → VERIFYING) only_if(corrections_applied = true)
-  | transition(VERIFYING → IDENTIFYING_DIVERGENCES) only_if(actionable_inconsistencies ∃)
+  | transition(CORRECTING → COMPLETE_WITH_HANDOFFS) only_if(handoffs_recorded = true)
+  | transition(CORRECTING → APPROVAL_DECLINED) only_if(human_declined = true)
+  | transition(VERIFYING → COMPLETE_WITH_HANDOFFS) only_if(actionable_inconsistencies ∃)
   | transition(VERIFYING → COMPLETE) only_if(actionable_inconsistencies = ∅ ∧ all_conditional_checks_pass = true)
   | convergence_status ≔ unresolved_decisions ∃ ? unresolved : converged
   | on_loop_back: loop_count ≔ loop_count ⊕ 1
 
 λ gybis-req-weed_tool_guard(state, tool, path).
-  state ∈ {STARTUP_CHECKS, COMPARING, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION} → allow(read(path)) ∧ deny(write(path))
-  | state = CORRECTING ∨ state = VERIFYING → allow(read(path)) ∧ allow(write(path)) only_if(path ∈ requirements/ ∪ {architecture.md} ∪ specs/ ∪ test_paths)
-  | ¬(state ∈ {CORRECTING, VERIFYING}) → deny(write(path))
+  state ∈ {STARTUP_CHECKS, COMPARING, IDENTIFYING_DIVERGENCES, RESOLVE_MODE_SELECTION, VERIFYING} ∧ canonical_path(path) ∈ read_scope → allow(read(path)) ∧ deny(write(path))
+  | state = CORRECTING
+      ∧ resolve_mode = req
+      ∧ human_approved = true
+      ∧ canonical_path(path) ∈ requirements/
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ operation = modify
+      ∧ approval_record ≠ ∅
+      ∧ approved_action(owner = /gybis-req-weed, operation = modify, target = canonical_path(path)) ∈ approved_actions
+      ∧ target_snapshot_matches_approved_snapshot
+    → allow(write(path))
+  | otherwise → deny(write(path))
   | constraint: ¬write(vocabulary.md)
   | rationale: vocabulary divergence is resolved by /gybis-vocab-weed; req-weed reports REQ↔term mismatches but never mutates vocabulary.md
 
@@ -115,19 +149,30 @@ disable-model-invocation: true
 
 λ gybis-req-weed_correct(divergence, resolve_mode).
   resolve_mode = req
-    ? (apply_divergence_direction_to_requirements(divergence) ∧ write(requirements/)
+    ? (exact_actions ≔ plan_exact_requirement_actions(divergence)
+       ∧ ask_human("Approve these exact requirements corrections, paths, operations, and effects for this invocation? [yes/no]") → decision
+       ∧ decision = yes
+       ∧ human_approved ≔ true
+       ∧ approved_actions ≔ exact_actions
+       ∧ resolved_write_scope ≔ concrete_paths(map(exact_actions, target))
+       ∧ approval_scope ≔ resolved_write_scope
+       ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: map(exact_actions, operation), decision_timestamp}
+       ∧ apply_divergence_direction_to_requirements(divergence) ∧ write(requirements/)
        → corrections_applied ∧ modified_artifacts ≔ modified_artifacts ∪ {requirements/})
+  | resolve_mode = req ∧ decision = no
+    ? (human_declined ≔ true
+       ∧ outcome = APPROVAL_DECLINED
+       ∧ approved_actions ≔ ∅
+       ∧ approval_record ≔ ∅
+       ∧ transition(CORRECTING → APPROVAL_DECLINED))
   | resolve_mode = arch
-    ? (apply_divergence_direction_to_architecture(divergence) ∧ write(architecture.md)
-       → corrections_applied ∧ modified_artifacts ≔ modified_artifacts ∪ {architecture.md})
+    ? record_handoff(/gybis-arch-tend, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
   | resolve_mode = spec
-    ? (apply_divergence_direction_to_specs(divergence) ∧ write(specs/)
-       → corrections_applied ∧ modified_artifacts ≔ modified_artifacts ∪ {specs/})
+    ? record_handoff(/gybis-spec-tend, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
   | resolve_mode = test
-    ? (apply_divergence_direction_to_tests(divergence) ∧ write(test_paths)
-       → corrections_applied ∧ modified_artifacts ≔ modified_artifacts ∪ {test_paths})
+    ? record_handoff(test_owner_skill, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
   | resolve_mode = propagate
-    ? (handoff: run /gybis-req-propagate for coverage convergence)
+    ? record_handoff(/gybis-req-propagate, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
   | resolve_mode = no_change_needed
     ? (record({REQ, stage, reason}) in current_report_only only_if(reason ≠ ∅)
        ∧ resolved_divergence_ids ≔ resolved_divergence_ids ∪ {divergence.id}
@@ -149,6 +194,8 @@ disable-model-invocation: true
     - test_paths ∈ modified_artifacts → test_suite_passes = true
     - specs/ ∈ modified_artifacts → invoke(internal/gybis-allium-gate(specs/)) = true
     - architecture.md ∈ modified_artifacts → vsm_coherence(architecture.md) = true
+  | verification_mode ≔ read_only_diagnostic
+  | verification_write → forbidden
   | all_conditional_checks_pass ≔ ∀ applicable conditional_check = true
   | verify_ok ≔ ∀ check = true
   | actionable_remaining ≔ {d | d ∈ unresolved_divergences ∧ d.id ∉ map(unresolved_decisions, divergence_id) ∧ d.id ∉ resolved_divergence_ids}
@@ -188,8 +235,12 @@ disable-model-invocation: true
   | invariant: test_paths ∈ modified_artifacts → test_suite_passes = true at completion
   | invariant: specs/ ∈ modified_artifacts → gybis-allium-gate = true at completion
   | invariant: architecture.md ∈ modified_artifacts → vsm_coherence = true at completion
-  | invariant: all_modifications ⊆ {requirements/, architecture.md, specs/, test_paths}
+  | invariant: all_modifications ⊆ requirements/
+  | invariant: downstream resolution = handoff_only
 
 λ gybis-req-weed_deliver(x).
   | handoff: vocabulary term mismatches → /gybis-vocab-weed
-  | return({complete: true, convergence_status})
+  | unresolved_decisions ∨ outstanding_handoffs
+      ? outcome ≔ COMPLETE_WITH_HANDOFFS
+      : outcome ≔ COMPLETE
+  | return({outcome, convergence_status})

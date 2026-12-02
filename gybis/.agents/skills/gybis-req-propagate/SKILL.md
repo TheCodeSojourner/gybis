@@ -10,52 +10,95 @@ disable-model-invocation: true
   | input: requirements/ (valid per gybis-req-check)
   | input_from_parent: optional preapproved_repair_plan from /gybis-req-check
   | output: vocabulary.md bootstrapped ∧ updated specs/tests with REQ traceability annotations ∧ architecture delta report
-  | interaction: autonomous
+  | interaction: interactive
   | gate: requirements/ ∃ ∧ req_check_status(requirements/) ∈ {PASS, WARNINGS}
+
+λ gybis-req-propagate_ownership_hardening(x).
+  source_scope ≔ requirements/ | target_scope ≔ exact_resolved_approved_downstream_paths | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation_evidence}
+  | write_scope ≔ target_scope | source_write_scope ≔ ∅ | approval_scope ≔ target_scope | unapproved_target ≔ unchanged
+  | create_scope ≔ exact_absent_approved_targets_only | modify_scope ≔ exact_existing_approved_annotation_targets_only | delete_scope ≔ rename_scope ≔ ∅
+  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, source_snapshot, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | pre_write: target_snapshot_matches_approved_snapshot ∧ source_snapshot_matches_approved_source_snapshot ∨ halt("Target or source changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: {owner: current_skill, target: vocabulary.md, allowed_when: vocabulary.md_absent_at_start, allowed_operation: create_only, ownership_after_creation: /gybis-vocab-tend}; existing_target → separate_append_approval_or_handoff | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
+  | generated_scope ≔ declared_annotation_and_bootstrap_output | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ read_scope ∖ write_scope | hash(protected_source_scope) unchanged
+  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-propagate_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-normalize]
   | precondition: requirements/ ∃ ∧ readable = true
-  | if(preapproved_repair_plan ∃): verify(preapproved_repair_plan.approved_by_human = true ∧ preapproved_repair_plan.approval_source = gybis-req-check) ∨ halt("Invalid parent repair authorization")
+  | if(preapproved_repair_plan ∃): verify(preapproved_repair_plan.approved_by_human = true ∧ exact_propagation_targets ∃) ∨ halt("Invalid or broad parent propagation authorization")
   | modified_artifacts ≔ ∅
   | if(specs/**/*.allium ¬∃): report(NO_SPECS) as absence-of-work, not failure
   | transition(INIT → STARTUP_CHECKS)
 
 λ gybis-req-propagate_mode(m).
-  interaction_modes: {autonomous}
-  | default: autonomous
-  | rationale: propagation is deterministic annotation; human approval gates divergences
+  interaction_modes: {interactive}
+  | default: interactive
+  | rationale: exact downstream targets and effects require human approval for the current invocation
 
 λ gybis-req-propagate_mode_gate(state, mode).
-  state = INIT ∧ mode = autonomous → transition(STARTUP_CHECKS)
+  state = INIT ∧ mode = interactive → transition(STARTUP_CHECKS)
   | precondition_holds: mode ∈ interaction_modes
 
 λ gybis-req-propagate_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, READING_REQS, ASSESSING_STAGE_READINESS, MATCHING_SPEC_CLAUSES, ANNOTATING_SPECS_TESTS, ANNOTATION_TEST_RUNNING, BOOTSTRAPPING_VOCAB, DETECTING_ARCH_DELTAS, COMPUTING_STAGE_DISPOSITIONS, VERIFYING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, READING_REQS, ASSESSING_STAGE_READINESS, MATCHING_SPEC_CLAUSES, APPROVAL, ANNOTATING_SPECS_TESTS, ANNOTATION_TEST_RUNNING, BOOTSTRAPPING_VOCAB, DETECTING_ARCH_DELTAS, COMPUTING_STAGE_DISPOSITIONS, VERIFYING, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT, startup) → STARTUP_CHECKS
   | transition(STARTUP_CHECKS, verify_ok) → READING_REQS
   | transition(STARTUP_CHECKS, verify_fail) → HALTED
   | transition(READING_REQS, reqs_read) → ASSESSING_STAGE_READINESS
   | transition(ASSESSING_STAGE_READINESS, stage_checks_complete) → MATCHING_SPEC_CLAUSES
-  | transition(MATCHING_SPEC_CLAUSES, matches_complete) → ANNOTATING_SPECS_TESTS
+  | transition(MATCHING_SPEC_CLAUSES, propagation_plan_complete) → APPROVAL
+  | state = APPROVAL → invoke(gybis-req-propagate_request_approval(req_to_targets, vocabulary_plan))
+  | transition(APPROVAL, human_approved = true ∧ approval_record ≠ ∅) → ANNOTATING_SPECS_TESTS
+  | transition(APPROVAL, human_declined = true) → APPROVAL_DECLINED
   | transition(ANNOTATING_SPECS_TESTS, annotations_written) → ANNOTATION_TEST_RUNNING
   | transition(ANNOTATION_TEST_RUNNING, test_suite_passes = true) → BOOTSTRAPPING_VOCAB
-  | transition(ANNOTATION_TEST_RUNNING, test_suite_passes = false ∧ test_paths ∈ modified_artifacts) → ANNOTATING_SPECS_TESTS (failure_driven_loop_back)
+  | transition(ANNOTATION_TEST_RUNNING, test_suite_passes = false ∧ test_paths ∈ modified_artifacts) → BLOCKED
   | transition(ANNOTATION_TEST_RUNNING, test_suite_passes = false ∧ test_paths ∉ modified_artifacts ∧ test_stage_not_ready) → BOOTSTRAPPING_VOCAB
-  | on_loop_back: loop_count ≔ loop_count ⊕ 1
   | transition(BOOTSTRAPPING_VOCAB, vocabulary_seeded ∨ vocabulary_extended ∨ no_REQs ∨ no_candidates ∨ no_vocabulary_change ∨ vocabulary_stage_pending) → DETECTING_ARCH_DELTAS
   | transition(DETECTING_ARCH_DELTAS, delta_report_complete) → COMPUTING_STAGE_DISPOSITIONS
   | transition(COMPUTING_STAGE_DISPOSITIONS, dispositions_complete) → VERIFYING
   | transition(VERIFYING, verify_ok) → COMPLETE
-  | transition(VERIFYING, verify_fail) → MATCHING_SPEC_CLAUSES (loop_back)
-  | on_loop_back: loop_count ≔ loop_count ⊕ 1
+  | transition(VERIFYING, verify_fail) → COMPLETE_WITH_HANDOFFS
+  | on BLOCKED ∨ COMPLETE_WITH_HANDOFFS: remaining_approval ≔ ∅ ∧ report(applied_actions, failed_action, remaining_actions)
 
 λ gybis-req-propagate_tool_guard(state, tool, path).
-  read_allowed: ∀state
-  | write_allowed: state = ANNOTATING_SPECS_TESTS ∧ path ∈ specs/ ∪ test_paths ∧ (preapproved_repair_plan ¬∃ ∨ path ∈ preapproved_repair_plan.paths)
-  | write_allowed: state = BOOTSTRAPPING_VOCAB ∧ path = "vocabulary.md" ∧ (preapproved_repair_plan ¬∃ ∨ path ∈ preapproved_repair_plan.paths)
-  | deny_write: otherwise
+  path ∈ read_scope → allow(read(path))
+  | state = ANNOTATING_SPECS_TESTS
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ operation = modify
+      ∧ approved_action(owner = /gybis-req-propagate, operation = modify, target = canonical_path(path)) ∈ approved_actions
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ canonical_path(path) ∈ specs/ ∪ exact_test_paths
+      ∧ target_snapshot_matches_approved_snapshot
+      ∧ source_snapshot_matches_approved_source_snapshot
+    → allow(write(path))
+  | state = BOOTSTRAPPING_VOCAB
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ operation ∈ {create, modify}
+      ∧ approved_action(owner = /gybis-req-propagate, operation = operation, target = vocabulary.md) ∈ approved_actions
+      ∧ canonical_path(path) = vocabulary.md
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ target_snapshot_matches_approved_snapshot
+      ∧ source_snapshot_matches_approved_source_snapshot
+    → allow(write(path))
+  | otherwise → deny_write
   | constraint: ¬mutate(architecture.md) ∧ ¬mutate(requirements/)
   | rationale: architecture is bootstrapped by /gybis-vocab-propagate; vocabulary.md IS bootstrapped here (greenfield) and owned by the vocab skills thereafter
 
@@ -84,6 +127,24 @@ disable-model-invocation: true
   | accounting_convergence: every binding REQ × downstream_stage receives a disposition; uncovered remains a visible warning, not a fabricated completion
   | all binding REQs remain propagation candidates for ready stages; pending stages receive pending_stage dispositions
 
+λ gybis-req-propagate_request_approval(req_to_targets, vocabulary_plan).
+  precondition: state = APPROVAL
+  | test_run_action ≔ if(test_command_effects ∃)
+      {owner: /gybis-req-propagate, operation: run_test, source: test_command_effects.source_paths, target: test_generated_scope, expected_effect: verify_tests}
+    else ∅
+  | test_command_effects.unresolved = true → outcome = BLOCKED ∧ deny_all_writes
+  | exact_actions ≔ map(req_to_targets ∪ vocabulary_plan, {owner: /gybis-req-propagate, operation, source, target, expected_effect}) ∪ test_run_action
+  | resolved_write_scope ≔ concrete_paths(map(exact_actions, target))
+  | source_snapshot ≔ hash(concrete_paths(map(exact_actions, source)))
+  | ask_human("Approve these exact propagation actions, operations, targets, and effects for this invocation? [yes/no]") → decision
+  | decision = yes
+      ? human_approved ≔ true
+        ∧ approved_actions ≔ exact_actions
+        ∧ approval_scope ≔ resolved_write_scope
+        ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: map(exact_actions, operation), source_snapshot, decision_timestamp}
+      : human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ deny_all_writes
+  | return(approval_record)
+
 λ gybis-req-propagate_assess_stage_readiness(x).
   action: assess_existing_downstream_stages
   | stage_checks ≔ {vocabulary: {artifact_present: false, valid: false, errors: unknown}, architecture: {artifact_present: false, valid: false, errors: unknown}, specs: {artifact_present: false, valid: false, errors: unknown}, tests_and_implementation: {artifact_present: false, valid: false, errors: unknown}}
@@ -93,8 +154,11 @@ disable-model-invocation: true
     | stage_checks.architecture ≔ invoke(gybis-req-propagate_normalize_stage_result(architecture, true, raw_arch_result))
   | specs/**/*.allium ∃ → invoke(internal/gybis-allium-gate(specs/)) → raw_specs_result
     | stage_checks.specs ≔ invoke(gybis-req-propagate_normalize_stage_result(specs, true, raw_specs_result))
-  | test_paths ∃ ∧ test_command ∃ → run(test_command) → raw_test_result
-    | stage_checks.tests_and_implementation ≔ invoke(gybis-req-propagate_normalize_stage_result(tests_and_implementation, true, raw_test_result))
+  | test_paths ∃ ∧ test_command ∃
+      → test_command_effects ≔ invoke(gybis-req-propagate_classify_test_command(test_command))
+      ∧ test_command_effects.unresolved = false
+      ∧ test_generated_scope ≔ concrete_paths(test_command_effects.generated_output)
+      ∧ stage_checks.tests_and_implementation ≔ {artifact_present: true, valid: unknown, errors: unknown, pending_authorized_run: true}
   | test_paths ∃ ∧ test_command ¬∃ → stage_checks.tests_and_implementation ≔ {artifact_present: true, valid: false, errors: unknown}
   | artifact(stage) ¬∃ ∨ stage_checks[stage].valid = false → readiness(stage) ≔ pending_stage
   | otherwise → readiness(stage) ≔ ready
@@ -107,7 +171,8 @@ disable-model-invocation: true
   | return(stage_checks_complete = true)
 
 λ gybis-req-propagate_capture_stage_check(stage, validator).
-  | invoke(validator) → raw_result
+  | invoke(validator, repair_mode = disabled, child_write_scope = ∅) → raw_result
+  | validator_accepts_read_only_mode = true ∨ halt("Read-only owner verification unavailable")
   | if(validator_halts ∨ validator_returns_malformed_result): raw_result ≔ {valid: false, errors: 1, diagnostic: validation_failure}
   | return(raw_result)
 
@@ -128,7 +193,7 @@ disable-model-invocation: true
   | specs/ ∈ modified_artifacts → invoke(internal/gybis-allium-gate(specs/)) → raw_specs_result
     | stage_checks.specs ≔ invoke(gybis-req-propagate_normalize_stage_result(specs, true, raw_specs_result))
     | readiness.specs ≔ stage_checks.specs.valid ? ready : pending_stage
-  | test_paths ∈ modified_artifacts → run(test_command) → raw_test_result
+  | test_paths ∈ modified_artifacts → invoke(gybis-req-propagate_run_tests) → raw_test_result
     | stage_checks.tests_and_implementation ≔ invoke(gybis-req-propagate_normalize_stage_result(tests_and_implementation, true, raw_test_result))
     | readiness.tests_and_implementation ≔ stage_checks.tests_and_implementation.valid ? ready : pending_stage
     | test_stage_not_ready ≔ stage_checks.tests_and_implementation.valid ≠ true
@@ -149,9 +214,23 @@ disable-model-invocation: true
 λ gybis-req-propagate_run_tests(x).
   action: resolve_test_command_and_run
   | resolution: architecture S1 test fields ∨ repository conventions
+  | test_command_effects ≔ invoke(gybis-req-propagate_classify_test_command(test_command))
+  | test_command_effects.unresolved = true → deny_run ∧ report(unresolved_test_command_effects) ∧ BLOCKED
+  | generated_scope ≔ concrete_paths(test_command_effects.generated_output)
+  | generated_scope ≠ ∅ ∧ every output is canonical and within declared_command_output_scope
+  | approved_action(owner = /gybis-req-propagate, operation = run_test, source = test_command_effects.source_paths, target = generated_scope, expected_effect = verify_tests) ∈ approved_actions
+  | human_approved = true ∧ approval_record ≠ ∅ ∧ source_snapshot_matches_approved_source_snapshot
+  | run(test_command)
   | test_suite_passes = true → proceed
-  | test_suite_passes = false → report failures → loop_back to ANNOTATING_SPECS_TESTS
+  | test_suite_passes = false → report failures ∧ outcome = BLOCKED ∧ remaining_approval = ∅
   | strict rule: COMPLETE requires test_suite_passes = true (session-19 convergence pattern)
+
+λ gybis-req-propagate_classify_test_command(test_command).
+  action: classify_before_execution
+  | command_effects ≔ resolve(shell_command, generators, delegated_tools, read_paths, source_paths, target_paths, generated_output)
+  | every_effect_resolved ≔ command_effects ∃ ∧ all(command_effects.paths = concrete_paths) ∧ command_effects.undeclared = ∅
+  | every_effect_resolved = false → {unresolved: true, denied: true}
+  | every_effect_resolved = true → {unresolved: false, denied: false, generated_output: command_effects.generated_output, source_paths: command_effects.source_paths, target_paths: command_effects.target_paths}
 
 λ gybis-req-propagate_seed_vocab_candidates(reqs, coverage_map).
   action: bootstrap_vocabulary_from_requirement_terms
@@ -165,7 +244,8 @@ disable-model-invocation: true
     | write(vocabulary.md) → persisted ∧ modified_artifacts ≔ modified_artifacts ∪ {vocabulary.md}
     | rationale: greenfield bootstrap — /gybis-vocab-tend, /gybis-vocab-refine and /gybis-vocab-weed own vocabulary.md from here on
   | if(vocabulary.md ∃ ∧ readiness(vocabulary) = ready):
-    append_new_candidates_only(vocabulary.md, candidates) → persisted
+    exact_append_approval = true
+      ∧ append_new_candidates_only(vocabulary.md, candidates) → persisted
     | if(new_candidates ∃): modified_artifacts ≔ modified_artifacts ∪ {vocabulary.md} ∧ vocabulary_extended ≔ true
     | if(new_candidates = ∅): no_vocabulary_change ≔ true
     | ¬overwrite(existing_canonical_terms)
@@ -198,7 +278,8 @@ disable-model-invocation: true
     - vocabulary_seeded = true → gybis-vocab-check.errors = 0
     - (vocabulary.md ∃ ∧ stage_checks.vocabulary.errors = 0 ∧ existing canonical terms preserved) ∨ no_REQs = true ∨ no_candidates = true ∨ vocabulary_stage_pending = true
   | verify_ok ≔ ∀ check = true
-  | on issues: loop_back
+  | verification_write → forbidden
+  | on issues: report_new_correction_and_replan
 
 λ gybis-req-propagate_loop_guard(state).
   loop_count ≥ max_iterations
@@ -228,6 +309,9 @@ disable-model-invocation: true
   | invariant: specs modified → gybis-allium-gate = true at completion
   | invariant: vocabulary.md seeded when ¬∃ at INIT ∧ existing terms never overwritten
   | invariant: all_modifications ⊆ {vocabulary.md, specs/, test_paths}
+  | invariant: all_modifications ⊆ exact_resolved_approved_targets
+  | invariant: repeated_annotation ∧ existing_effect_satisfied → no_write
+  | invariant: annotations do not duplicate markers
 
 λ gybis-req-propagate_deliver(x).
   | handoff: vocabulary conflicts → /gybis-vocab-tend; unresolved conflicts → /gybis-req-weed

@@ -12,6 +12,27 @@ disable-model-invocation: true
   | interaction: interactive
   | gate: requirements/ ∃
 
+λ gybis-req-refine_ownership_hardening(x).
+  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation} | write_scope ≔ requirements/
+  | create_scope ≔ exact_approved_new_requirements_paths | modify_scope ≔ exact_approved_existing_requirements_paths | delete_scope ≔ rename_scope ≔ ∅
+  | downstream_artifacts ≔ read_only_adjacencies | cross_layer_write ≔ forbidden
+  | operation_not_declared → deny | approved_action ≔ {owner, action_kind, semantic_effect, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
+  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: not_applicable_existing_requirements_owner | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
+  | generated_scope ≔ ∅ | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ read_scope ∖ write_scope | hash(protected_source_scope) unchanged
+  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+
 λ gybis-req-refine_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
@@ -29,24 +50,37 @@ disable-model-invocation: true
   | ¬(mode = interactive) → halt("Invalid mode selection")
 
 λ gybis-req-refine_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, ANALYSING_STRUCTURE, PROPOSING_RESTRUCTURE, APPROVAL, APPLYING, VERIFYING, COMPLETE}
+  state ∈ {INIT, STARTUP_CHECKS, ANALYSING_STRUCTURE, PROPOSING_RESTRUCTURE, APPROVAL, APPLYING, VERIFYING, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → STARTUP_CHECKS) only_if(startup = true)
   | transition(STARTUP_CHECKS → ANALYSING_STRUCTURE) only_if(startup_checks = true)
   | transition(ANALYSING_STRUCTURE → PROPOSING_RESTRUCTURE) only_if(structure_analysis_complete = true)
-  | transition(PROPOSING_RESTRUCTURE → APPLYING) only_if(proposal_delivered = true ∧ preapproved_repair_plan.approved_by_human = true ∧ preapproved_repair_plan.approval_source = gybis-req-check ∧ approved_actions ⊆ preapproved_repair_plan.actions ∧ approved_actions ∃)
-  | transition(PROPOSING_RESTRUCTURE → COMPLETE) only_if(proposal_delivered = true ∧ preapproved_repair_plan.approved_by_human = true ∧ approved_actions = ∅)
-  | transition(PROPOSING_RESTRUCTURE → APPROVAL) only_if(proposal_delivered = true ∧ (preapproved_repair_plan ¬∃ ∨ preapproved_repair_plan.approved_by_human ≠ true ∨ preapproved_repair_plan.approval_source ≠ gybis-req-check))
+  | transition(PROPOSING_RESTRUCTURE → COMPLETE) only_if(proposal_delivered = true ∧ approved_actions = ∅)
+  | transition(PROPOSING_RESTRUCTURE → APPROVAL) only_if(proposal_delivered = true ∧ approved_actions ∃)
   | transition(APPROVAL → APPLYING) only_if(human_approved = true)
-  | transition(APPROVAL → COMPLETE) only_if(human_rejected = true)
+  | transition(APPROVAL → APPROVAL_DECLINED) only_if(human_rejected = true)
   | transition(APPLYING → VERIFYING) only_if(restructure_applied = true)
   | transition(VERIFYING → COMPLETE) only_if(verify_ok = true)
-  | transition(VERIFYING → APPLYING) only_if(verify_fail = true)
-  | on_loop_back: loop_count ≔ loop_count ⊕ 1
+  | transition(VERIFYING → PROPOSING_RESTRUCTURE) only_if(verify_fail = true)
+  | on new correction:
+      human_approved ≔ false
+      ∧ approved_actions ≔ ∅
+      ∧ approval_record ≔ ∅
+      ∧ approval_scope ≔ ∅
+      ∧ resolved_write_scope ≔ ∅
 
 λ gybis-req-refine_tool_guard(state, tool, path).
-  state ∈ {STARTUP_CHECKS, ANALYSING_STRUCTURE, PROPOSING_RESTRUCTURE, APPROVAL, VERIFYING} → allow(read(path)) ∧ deny(write(path))
-  | state = APPLYING → allow(write(path)) only_if(path ∈ requirements/ ∧ (preapproved_repair_plan.approved_by_human ≠ true ∨ preapproved_repair_plan.approval_source ≠ gybis-req-check ∨ path ∈ preapproved_repair_plan.paths))
-  | ¬(state = APPLYING) → deny(write(path))
+  state ∈ {STARTUP_CHECKS, ANALYSING_STRUCTURE, PROPOSING_RESTRUCTURE, APPROVAL, VERIFYING} ∧ canonical_path(path) ∈ read_scope → allow(read(path)) ∧ deny(write(path))
+  | state = APPLYING
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ operation ∈ {create, modify}
+      ∧ approved_action(owner = /gybis-req-refine, action_kind = action.action_kind, semantic_effect = action.semantic_effect, operation = operation, target = canonical_path(path)) ∈ approved_actions
+      ∧ approved_action.operation = operation
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ target_snapshot_matches_approved_snapshot
+    → allow(write(path))
+  | otherwise → deny(write(path))
   | constraint: ¬mutate(vocabulary.md) ∨ ¬mutate(architecture.md) ∨ ¬mutate(specs/) ∨ ¬mutate(implementation)
 
 λ gybis-req-refine_pre_tool_check(state, tool, path).
@@ -67,21 +101,37 @@ disable-model-invocation: true
   action: present_restructure_proposal
   | ∀ candidate: explain proposed action and affected designators/references
   | grouped_plan: minimize technical decisions; preserve designator identity unless renumbering is required by explicit project convention
-  | grouped_plan.actions ≔ map(candidates, {owner: /gybis-req-refine, target: candidate.location, operation: candidate.proposed_action, expected_change: candidate.proposed_action})
+  | filesystem_action(candidate):
+      candidate.proposed_action = split
+        → {action_kind: split, semantic_effect: split_clause, operation: (candidate.target_exists ? modify : create), target: candidate.location}
+      | candidate.proposed_action = merge
+        → {action_kind: merge, semantic_effect: merge_clauses, operation: modify, target: candidate.location}
+      | candidate.proposed_action = move
+        → {action_kind: move, semantic_effect: move_clause, operation: modify, target: candidate.location}
+      | candidate.proposed_action = renumber
+        → {action_kind: renumber, semantic_effect: renumber_clause, operation: modify, target: candidate.location}
+  | grouped_plan.actions ≔ map(candidates, {owner: /gybis-req-refine} ∪ filesystem_action(candidate) ∪ {source: candidate.source, expected_effect: candidate.expected_effect})
   | proposed_actions ≔ grouped_plan.actions
-  | if(preapproved_repair_plan.approved_by_human = true ∧ preapproved_repair_plan.approval_source = gybis-req-check): approved_actions ≔ proposed_actions ∩ preapproved_repair_plan.actions
-  | if(preapproved_repair_plan ¬∃ ∨ preapproved_repair_plan.approved_by_human ≠ true ∨ preapproved_repair_plan.approval_source ≠ gybis-req-check): summarize(grouped_plan) → ask_human("Approve this grouped structural repair plan? [yes/no]")
-    | yes → approved_actions ≔ grouped_plan.actions
-    | no → approved_actions ≔ ∅
+  | approved_actions ≔ if(preapproved_repair_plan.approved_by_human = true ∧ preapproved_repair_plan.approval_source = gybis-req-check)
+      proposed_actions ∩ preapproved_repair_plan.actions
+      else proposed_actions
+  | summarize(exact_action_set = approved_actions) → ask_human("Approve these exact requirements actions, operations, paths, and effects for this invocation? [yes/no]")
+  | yes →
+      human_approved ≔ true
+      ∧ resolved_write_scope ≔ concrete_paths(map(approved_actions, target))
+      ∧ approval_scope ≔ resolved_write_scope
+      ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: map(approved_actions, operation), decision_timestamp}
+  | no → human_rejected ≔ true ∧ human_declined ≔ true ∧ human_approved ≔ false ∧ approved_actions ≔ ∅ ∧ outcome = APPROVAL_DECLINED
   | output: approved_actions
 
 λ gybis-req-refine_apply(approved_actions).
   action: apply_approved_restructure
   | rules:
-    - split: compound clause → numbered subclauses (REQ-X-NNNA, NNNB) preserving parent semantics and binding status; parent rationale: line inherited by all subclauses unless subdivided by human approval
-    - merge: duplicate clauses → single designator; update all references; differing rationale: lines between merged candidates block blind merge — surfaced for human decision before merging
-    - move: clause between modules; preserve its binding status and update governed_REQs footers of both modules
-    - renumber: only with explicit approval; update all downstream annotations list in report
+    - split (semantic_effect = split_clause): filesystem operation = create for a new clause file/record or modify for an existing target; compound clause → numbered subclauses (REQ-X-NNNA, NNNB), preserving parent semantics and binding status; parent rationale: line inherited by all subclauses unless subdivided by human approval
+    - merge (semantic_effect = merge_clauses): filesystem operation = modify; duplicate clauses → single designator; update all references; differing rationale: lines between merged candidates block blind merge — surfaced for human decision before merging
+    - move (semantic_effect = move_clause): filesystem operation = modify; move clause representation between modules while preserving binding status and updating both governed_REQs footers; no delete authority is implied
+    - renumber (semantic_effect = renumber_clause): filesystem operation = modify and explicit approval; update all downstream annotations in report
+  | ∀ applied action: action.operation = approved filesystem operation ∧ action.action_kind ∧ action.semantic_effect match approved_action
   | constraint: designator semantics preserved; deletions require human confirmation
   | output: restructured requirements/ ∧ restructure_applied = true
 
@@ -93,7 +143,8 @@ disable-model-invocation: true
     - ∀ restructured clause: semantics preserved (no meaning drift)
     - footers consistent
   | verify_ok ≔ ∀ check = true
-  | on fail: loop_back to APPLYING
+  | verification_write → forbidden
+  | on fail: report(new_correction) ∧ require_separate_authority_and_approval
 
 λ gybis-req-refine_loop_guard(state).
   loop_count ≥ max_iterations
@@ -111,6 +162,7 @@ disable-model-invocation: true
   | ¬ modify(specs/)
   | ¬ modify(implementation)
   | ¬ delete(requirements/)
+  | generated_scope ≔ ∅
 
 λ gybis-req-refine_regression_contract(x).
   invariant: designator uniqueness ∧ format preserved
@@ -118,6 +170,7 @@ disable-model-invocation: true
   | invariant: ∀ restructured clause: semantics preserved (no meaning drift)
   | invariant: module footers consistent
   | invariant: all_modifications ⊆ requirements/
+  | invariant: source_scope_after = source_scope_snapshot for every read-only source
 
 λ gybis-req-refine_deliver(x).
   handoff: run /gybis-req-check to confirm convergence

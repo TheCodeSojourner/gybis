@@ -12,6 +12,37 @@ disable-model-invocation: true
   | interaction: interactive
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true
 
+λ gybis-spec-tend_authority(x).
+  scope ≔ {owned: resolved_selected_specs, read: specs/**/*.allium ∪ requirements/ ∪ vocabulary.md ∪ architecture.md ∪ tests ∪ implementation,
+    create: resolved_approved_new_specs, modify: resolved_approved_spec_paths, delete: ∅, rename: ∅,
+    generated: declared_command_output, delivery: ∅} | source_write_scope ≔ scope.read - scope.owned
+  | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | create_scope ≔ scope.create | modify_scope ≔ scope.modify
+  | delete_scope ≔ rename_scope ≔ ∅ | write_scope ≔ create_scope ∪ modify_scope | canonical_write_scope ≔ canonical(write_scope)
+  | downstream_artifacts ≔ read_only ∧ cross_layer_write ≔ forbidden
+  | scope.shape ∈ {exact_file, exact_glob, exact_directory_tree} ∧ directory_tree → declared_recursion
+  | approval ≔ {action: {owner: /gybis-spec-tend, operation, source, target, expected_effect},
+    actions: approved_actions, paths: resolved_write_scope ≔ concrete_paths(create ∪ modify, snapshot_at_planning),
+    types: operation_types, record: {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}}
+  | approval_scope ≔ approval.paths | approval_record ≔ approval.record
+  | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target, input)
+  | approval.scope = approval.paths ∧ lifecycle = current_invocation | interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | write: operation ∈ {create, modify} ∧ canonical(target) ∈ canonical(resolved_write_scope)
+    ∧ snapshots_match(target, input) ∧ (new target → target ↦ specs/{domain}/*.allium)
+    | undeclared/conflict/traversal → deny
+  | deterministic_repair_classes ≔ ∅ | semantic_or_ambiguous → explicit_approval
+  | side_effectful(tool) → resolved_scope_check | delegate/read_only_child → child_write_scope = ∅ ∧ child_repair_mode = disabled
+  | parent_approval → may_narrow_only | hidden/generated/new_target → explicit_authority_or_stop
+  | VERIFY_VALIDITY → diagnostic_read_only ∧ owning_check.repair_mode = disabled ∧ deny(write)
+  | failure → report({applied, failed, remaining}) ∧ reverify(applied) ∧ remaining_approval = ∅
+  | repeated: effect_satisfied → no_write ∧ semantic_duplicate/marker → violation
+  | source_hash(source_write_scope) unchanged | generated_output_not_authorized(source_write_scope) ∧ cleanup → explicit_operation
+  | decline ∨ cancel → APPROVAL_DECLINED ∧ deny_all_writes
+  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required}
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE → owner_verification = PASS
+  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
+  | bootstrap_exception: ∅
+
 λ gybis-spec-tend_loop_role(x).
   role: gather_context(reentry)
   | meaning: revise specification intent when verification reveals ambiguity or incorrect behavior contract
@@ -40,23 +71,36 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-spec-tend_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_VALIDITY, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_VALIDITY, APPROVAL_REQUIRED, COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → ELICIT_FEEDBACK) only_if(startup_checks = true)
   | transition(ELICIT_FEEDBACK → ANALYZE_IMPACT) only_if(developer_feedback ∃)
   | transition(ANALYZE_IMPACT → APPLY_CHANGES) only_if(impact_analysis ∃)
   | transition(APPLY_CHANGES → VERIFY_VALIDITY) only_if(changes_applied = true)
-  | transition(VERIFY_VALIDITY → ELICIT_FEEDBACK) only_if(validity = false)
+  | transition(VERIFY_VALIDITY → APPROVAL_REQUIRED) only_if(validity = false)
+      ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+  | on new correction: clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+  | transition(APPROVAL_REQUIRED → ANALYZE_IMPACT) only_if(new_correction_request ∃)
+  | transition(APPROVAL_REQUIRED → COMPLETE_WITH_HANDOFFS) only_if(owner_handoff)
+  | transition(APPROVAL_REQUIRED → BLOCKED) only_if(no_new_plan ∨ unresolved_failure)
+  | transition(APPROVAL_REQUIRED → HALTED) only_if(unsafe_failure)
   | transition(VERIFY_VALIDITY → COMPLETE) only_if(validity = true ∧ developer_satisfied = true)
 
 λ gybis-spec-tend_tool_guard(state, tool, path).
   state = ELICIT_FEEDBACK ∨ state = ANALYZE_IMPACT
-    → allow(read(path))
-  | state = APPLY_CHANGES ∨ state = VERIFY_VALIDITY
-    → allow(read(path)) ∧ allow(write(path)) only_if(path ⊆ specs/)
-  | ¬(state ∈ {ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_VALIDITY})
-    → deny(write(path))
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope)
+  | state = APPLY_CHANGES
+      ∧ human_approved = true
+      ∧ approval_record ≠ ∅
+      ∧ action ∈ approved_actions
+      ∧ canonical_path(path) ∈ resolved_write_scope
+      ∧ canonical_path(path) ∈ approval_scope
+      ∧ action.target = canonical_path(path)
+      ∧ target_snapshot_matches_approved_snapshot
+    → allow(action.operation, path)
+  | state = VERIFY_VALIDITY → allow(read(path)) only_if(canonical_path(path) ∈ read_scope) ∧ deny(write(path))
+  | otherwise → deny(write(path))
 
 λ gybis-spec-tend_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -176,29 +220,39 @@ disable-model-invocation: true
     → proceed_with_change
 
 λ gybis-spec-tend_apply_changes(developer_feedback, impact_analysis).
-  ask_developer("Classification per impact_analysis: " ⊕ impact_analysis.classifications ⊕ ". Do you approve these changes? (yes/no)") → approval
+  concrete_actions ≔ resolve_exact_actions(developer_feedback.proposed_changes)
+  | ask_developer("Exact actions, concrete paths, operations, and expected effects: " ⊕ concrete_actions ⊕ ". Approve this invocation's actions? (yes/no)") → approval
   | approval = yes
-    ? (∀ change ∈ developer_feedback.proposed_changes:
+    ? (approval_record ≔ record(invocation_id, concrete_actions, resolved_paths, operation_types, decision_timestamp)
+       | approved_actions ≔ concrete_actions
+       | human_approved ≔ true
+       | resolved_write_scope ≔ concrete_paths(map(concrete_actions, target))
+       | approval_scope ≔ resolved_write_scope
+       | ∀ change ∈ approved_actions:
          apply(change, target_file) → upsert(target_file))
-    : (return(changes_applied = false) ∧ transition(APPLY_CHANGES → ELICIT_FEEDBACK))
+    : (return(changes_applied = false ∧ outcome = APPROVAL_DECLINED)
+       ∧ deny_all_writes
+       ∧ transition(APPLY_CHANGES → APPROVAL_DECLINED))
   | return(changes_applied = true)
 
 λ gybis-spec-tend_verify_validity(x).
+  verification_mode ≔ read_only_diagnostic | gybis-allium-gate.repair_mode ≔ disabled
   invoke(internal/gybis-allium-check(all_files)) → result_check ≔ result
   | invoke(internal/gybis-allium-analyse(specs/)) → result_analyse ≔ result
   | invoke(internal/gybis-allium-gate(specs/)) → result_gate ≔ result
   | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true
     → return(validity = true)
   | ¬(result_check ∧ result_analyse ∧ result_gate)
-    → (synthesize(corrections) → fixes
-       | ∀ fix ∈ fixes: apply(fix, target_file) → upsert(target_file)
-       | return(validity = false))
+    → (return(validity = false ∧ owner_verification ≔ classify_verification_result(...))
+       | new_correction → separate_authority_and_approval)
 
 λ gybis-spec-tend_fixed_point_loop(state).
   state = VERIFY_VALIDITY
     → validity = true ∧ developer_satisfied = true
         ? transition(VERIFY_VALIDITY → COMPLETE)
-        : (transition(VERIFY_VALIDITY → ELICIT_FEEDBACK)
+        : (report(new_findings)
+           ∧ clear(human_approved, approved_actions, approval_record, approval_scope, resolved_write_scope)
+           ∧ transition(VERIFY_VALIDITY → APPROVAL_REQUIRED)
            ∧ loop_count ≔ loop_count ⊕ 1)
 
 λ gybis-spec-tend_loop_guard(state).
@@ -228,5 +282,5 @@ disable-model-invocation: true
 
 λ gybis-spec-tend_deliver(x).
   report: {changes_applied, obligation_impact}
-  | handoff: downstream divergence → /gybis-spec-weed
-  | return(complete = true)
+  | handoff: downstream divergence → {owner_skill: /gybis-spec-propagate, artifact: exact_affected_test_or_implementation_paths, reason, required_operation, blocking, approval_required: true}
+  | return(outcome)

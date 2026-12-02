@@ -29,7 +29,7 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-arch-tend_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_COHERENCE, COMPLETE}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_COHERENCE, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → ELICIT_FEEDBACK) only_if(startup_checks = true)
@@ -40,12 +40,18 @@ disable-model-invocation: true
   | transition(VERIFY_COHERENCE → COMPLETE) only_if(coherence = true ∧ developer_satisfied = true)
 
 λ gybis-arch-tend_tool_guard(state, tool, path).
-  state = ELICIT_FEEDBACK ∨ state = ANALYZE_IMPACT
-    → allow(read(path))
-  | state = APPLY_CHANGES ∨ state = VERIFY_COHERENCE
-    → allow(read(path)) ∧ allow(write(path)) only_if(path = architecture.md)
-  | ¬(state ∈ {ELICIT_FEEDBACK, ANALYZE_IMPACT, APPLY_CHANGES, VERIFY_COHERENCE})
-    → deny(write(path))
+  state ∈ {ELICIT_FEEDBACK, ANALYZE_IMPACT, VERIFY_COHERENCE}
+    → allow(read(path)) only_if(canonical_path(path) ∈ read_scope) ∧ deny(write(path))
+  | state = APPLY_CHANGES
+    ∧ human_approved = true
+    ∧ approval_record ≠ ∅
+    ∧ path = "architecture.md"
+    ∧ canonical_path(path) ∈ resolved_write_scope
+    ∧ canonical_path(path) ∈ approval_scope
+    ∧ approved_action(operation = modify, target = path) ∈ approved_actions
+    ∧ target_snapshot_matches_approved_snapshot
+    → allow(read(path)) ∧ allow(modify(path))
+  | otherwise → deny(write(path))
 
 λ gybis-arch-tend_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -88,19 +94,30 @@ disable-model-invocation: true
   | return(impact_analysis = impact_report)
 
 λ gybis-arch-tend_apply_changes(developer_feedback, impact_analysis).
-  ask_developer("Do you approve these changes? (yes/no)") → approval
+  proposed_actions ≔ {{owner: /gybis-arch-tend, operation: modify, source: change.source, target: architecture.md, expected_effect: change.expected_effect} | change ∈ developer_feedback.proposed_changes}
+  | resolved_write_scope ≔ resolve_concrete_paths({architecture.md}, snapshot_at_planning)
+  | ask_developer("Approve these exact architecture modify actions, resolved path, and effects for this invocation? " ⊕ proposed_actions ⊕ " (yes/no)") → approval
   | approval = yes
-    ? (∀ change ∈ developer_feedback.proposed_changes:
-         apply(change, architecture.md) → upsert(architecture.md))
-    : (return(changes_applied = false) ∧ transition(APPLY_CHANGES → ELICIT_FEEDBACK))
+    ? (human_approved ≔ true
+       ∧ approved_actions ≔ proposed_actions
+       ∧ approval_scope ≔ resolved_write_scope
+       ∧ approval_record ≔ {invocation_id, approved_actions, resolved_paths: resolved_write_scope, operation_types: {modify}, decision_timestamp}
+       ∧ ∀ change ∈ developer_feedback.proposed_changes:
+           pre_write.target_snapshot_matches_approved_snapshot
+             ? apply(change, architecture.md) → upsert(architecture.md)
+             : halt("Target changed; renewed approval required"))
+    : (human_declined ≔ true ∧ outcome = APPROVAL_DECLINED ∧ return(changes_applied = false) ∧ transition(APPLY_CHANGES → APPROVAL_DECLINED))
   | return(changes_applied = true)
 
 λ gybis-arch-tend_verify_coherence(x).
-  read(architecture.md) → updated_arch
+  verification_mode ≔ read_only_diagnostic
+  | repair_mode ≔ disabled
+  | read(architecture.md) → updated_arch
   | parse(updated_arch.{S5, S4, S3, S2, S1}) → vsm_layers
   | verify(all_layers ∃) → layers_present ≔ result
   | verify(S5_S1_hierarchy_preserved) → hierarchy_preserved ≔ result
   | verify(internal_consistency(layers)) → internal_consistency ≔ result
+  | owner_verification ≔ layers_present ∧ hierarchy_preserved ∧ internal_consistency ? PASS : FAIL
   | layers_present = true ∧ hierarchy_preserved = true ∧ internal_consistency = true
     → return(coherence = true)
   | ¬(layers_present ∧ hierarchy_preserved ∧ internal_consistency)
@@ -111,6 +128,8 @@ disable-model-invocation: true
     → coherence = true ∧ developer_satisfied = true
         ? transition(VERIFY_COHERENCE → COMPLETE)
         : (transition(VERIFY_COHERENCE → ELICIT_FEEDBACK)
+           ∧ approved_actions ≔ ∅
+           ∧ approval_record ≔ ∅
            ∧ loop_count ≔ loop_count ⊕ 1)
 
 λ gybis-arch-tend_loop_guard(state).
@@ -121,8 +140,29 @@ disable-model-invocation: true
   | layers_changed ≔ card(layers_changed)
   | remaining_issues ≔ card(remaining_issues)
   | report("Pass " ⊕ pass_num ⊕ ": layers_changed=" ⊕ layers_changed ⊕ " remaining=" ⊕ remaining_issues)
+λ gybis-arch-tend_local_ownership_hardening(x).
+  [01,08,10] authority={read=exact_resolved_read_scope,create=∅,modify={architecture.md},delete=∅,rename=∅}∧undeclared_operation→deny
+  | bootstrap_exception=∅∧deterministic_repair_classes=∅∧semantic_or_ambiguous_or_meaning_change→approval_or_handoff
+  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)
+  | ∧record={invocation_id,approved_actions,resolved_paths,operation_types,decision_timestamp}∧human_approved⇒record≠∅∧lifecycle=current_invocation∧create_target_absent∧pre_write_snapshot_matches
+  | ∧changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
+  | [05–06,14,19] VERIFYING⇒read_only_diagnostic∧deny(write)∧repair_mode=disabled∧read_only_delegate.write_scope=∅∧verification_write→forbidden
+  | ∧failure→owner_correction∧new_correction→separate_authority_and_approval∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
+  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED}∧deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
+  | ∧COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes∧report(applied,pending_unauthorized)
+  | [11–13,23] canonical_path(architecture.md)∈canonical_write_scope∧¬escape∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
+  | ∧conflict→deny_write∧narrower_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
+  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
+  | [18,24,26] generated_scope=declared_command_output∧not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+
 λ gybis-arch-tend_boundaries().
-  ¬ modify(specs/**/*.allium)
+  owned_artifacts ≔ {"architecture.md"}
+  | read_scope ≔ {architecture.md, vocabulary.md, requirements/, specs/**/*.allium, tests/, implementation}
+  | read_only_source_scope ≔ read_scope \ owned_artifacts
+  | write_scope ≔ owned_artifacts
+  | downstream_impacts ≔ {specifications, tests, implementation}
+  | report(downstream_impacts) ∧ handoff(downstream_impacts, exact_owner)
+  | ¬ modify(specs/**/*.allium)
   | ¬ modify(implementation)
   | ¬ modify(upstream/)
   | ¬ delete(architecture.md)
@@ -133,8 +173,10 @@ disable-model-invocation: true
   | invariant: S5 ⊇ S4 ⊇ S3 ⊇ S2 ⊇ S1 (hierarchy preserved)
   | invariant: internal_consistency = true at completion
   | invariant: all_modifications ⊆ architecture.md
+  | invariant: every handoff names owner, artifact, operation, and approval
 
 λ gybis-arch-tend_deliver(x).
   report: {layers_changed, internal_consistency_status}
-  | handoff: downstream divergence → /gybis-arch-weed
-  | return(complete = true)
+  | handoff: {owner_skill: /gybis-arch-weed, artifact: exact_downstream_artifact, reason: downstream_divergence, required_operation: diagnose, blocking: false, approval_required: true_for_repair}
+  | handoff: {owner_skill: /gybis-arch-check, artifact: architecture.md, reason: verify_owned_change, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | return(outcome = owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS)
