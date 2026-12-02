@@ -852,3 +852,39 @@ Renamed `mementum/memories/human-owned-stage-readiness.md` → `mementum/memorie
   3. Add migration and context-selection fixtures before treating the module layouts as canonical.
 - **recover**: Read `mementum/state.md`, then inspect the architecture and vocabulary check, propagate, tend, refine, weed, and describe/explain skill contracts.
 - **repository_status**: No files were changed during this closeout. `main` remains clean of implementation changes; `example/` remains untracked and untouched.
+
+## Session Orientation (2026-12-02, session-62)
+- **state_read**: `mementum/state.md`
+- **last_session_id**: session-61 (resolved from the latest state closeout and Git commit; the stale header summary still said session-60)
+- **memories_read**:
+  - `mementum/memories/requirements-layer-family.md`
+  - `mementum/memories/propagate-seed-then-own.md`
+  - `mementum/memories/stage-readiness-result-normalization.md`
+- **knowledge_read**:
+  - `mementum/knowledge/requirements-layer.md`
+  - `mementum/knowledge/propagate-family.md`
+- **searches_run**:
+  - recent temporal history for `mementum/memories/` and `mementum/knowledge/`
+  - stale, superseded, pending, open, dormant, and unverified markers in `mementum/`
+  - Git branch, worktree, and latest-commit state
+- **open_questions_acknowledged**:
+  - Whether to implement dual-format resolution and compatibility for `architecture.md`/`architecture/` and `vocabulary.md`/`vocabulary/`.
+  - If implementation proceeds, consistently update all architecture/vocabulary skill gates, tool guards, parsers, writers, and migration surfaces, with migration and context-selection fixtures.
+  - Post-merge focused contract and fixture checks remain follow-up work.
+  - Push remains approval-gated.
+- **repository_status**: `main` is aligned with `origin/main` at `e2536e37cd6bef5cc8100bd75c0cf705147db5b8`. `gybis-upserts.md` is untracked and was not touched.
+
+## Session Closeout (2026-12-02, session-62)
+- **task**: Apply and compact the approved local/explicit ownership policy from `gybis-upserts.md` across all user-facing Gybis skill contracts.
+- **questions**: none blocking; the prior dual-format architecture/vocabulary question remains separate.
+- **decisions**:
+  - Runtime policy remains local and explicit; no centralized runtime policy skill or preload was added.
+  - All 37 user-facing skill contracts now carry exact operation/path authority, current-invocation approval records, default-deny guards, source/target snapshots, read-only verification, terminal handoffs, partial-failure handling, and delivery-output separation.
+  - Umbrella check/refine/weed skills remain direct-write-free.
+  - Repeated review reduced the verbose first pass and found then fixed approval wiring, state-transition, source-drift, command-side-effect, canonical-path, and decline-accounting defects.
+- **next**:
+  1. Run any available executable contract/fixture harness.
+  2. Keep the separate dual-format architecture/vocabulary decision and fixture work open.
+  3. Push remains approval-gated.
+- **recover**: Read this closeout and `gybis-upserts.md`; inspect commit `980e975` and its 37 skill contracts; rerun focused contract checks before further behavior changes.
+- **repository_status**: Ownership hardening is committed as `980e975` (`Harden Gybis skill artifact ownership and approvals`), with 37 skill files changed. `git diff --check` and compacted structural, 26-clause, transition, authority, source/target snapshot, command-side-effect, and umbrella read-only audits passed. Push was not requested.
