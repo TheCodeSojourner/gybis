@@ -33,7 +33,7 @@ CRITICAL CONSTRAINTS:
 | `/gybis-arch-propagate` (`/ga-propagate`) | Create initial specs from arch |
 | `/gybis-arch-tend` (`/ga-tend`) | Update arch with impact analysis |
 | `/gybis-arch-weed` (`/ga-weed`) | Resolve divergence between arch and specs |
-| `/gybis-check` | Execute req, vocab, arch, and spec checks in layer order |
+| `/gybis-check` | Run req, vocab, arch, and spec checks in normal write-if-needed mode |
 | `/gybis-fini` | Persist memory before terminate |
 | `/gybis-init` | Initialize gybis AI context |
 | `/gybis-memory-migrate` (`/gm-migrate`) | Migrate Mementum store to current format |
@@ -41,14 +41,14 @@ CRITICAL CONSTRAINTS:
 | `/gybis-memory-recall {topic}` (`/gm-recall {topic}`) | Recall topic/summarize-latest |
 | `/gybis-memory-store {insight}` (`/gm-store {insight}`) | Store insight |
 | `/gybis-memory-synthesize` (`/gm-synthesize`) | Synthesize knowledge |
-| `/gybis-refine` | Refine req, vocab, arch, and spec domains in layer order |
+| `/gybis-refine` | Run req, vocab, arch, and spec refiners in normal write-if-needed mode |
 | `/gybis-req-check` (`/gr-check`) | Check requirements and stage coverage; optional repair after plan approval |
 | `/gybis-req-describe` (`/gr-describe`) | Describe requirements in stakeholder prose |
 | `/gybis-req-distill` (`/gr-distill`) | Create initial requirements from vocab/arch/specs/code |
 | `/gybis-req-elicit` (`/gr-elicit`) | Elicit requirements via grilling interview rounds |
 | `/gybis-req-explain` (`/gr-explain`) | Explain requirements in dev prose |
 | `/gybis-req-propagate` (`/gr-propagate`) | Annotate specs/tests with REQ traceability |
-| `/gybis-req-refine` (`/gr-refine`) | Refine requirements structure & clarity |
+| `/gybis-req-refine` (`/gr-refine`) | Refine requirements structure & clarity; explicit interactive or safe-only autonomous mode |
 | `/gybis-req-tend` (`/gr-tend`) | Update requirements with impact analysis |
 | `/gybis-req-weed` (`/gr-weed`) | Resolve divergence between requirements and downstream |
 | `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`) | Validate and repair spec syntax |
@@ -65,4 +65,4 @@ CRITICAL CONSTRAINTS:
 | `/gybis-vocab-propagate` (`/gv-propagate`) | Create initial architecture from req + vocab |
 | `/gybis-vocab-tend` (`/gv-tend`) | Update vocabulary with impact analysis |
 | `/gybis-vocab-weed` (`/gv-weed`) | Resolve divergence between vocab and downstream |
-| `/gybis-weed` | Weed adjacent domain boundaries in layer order |
+| `/gybis-weed` | Run adjacent weed skills in normal write-if-needed mode |

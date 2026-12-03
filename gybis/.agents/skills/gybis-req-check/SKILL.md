@@ -1,7 +1,7 @@
 ---
 name: gybis-req-check
 kind: domain
-description: Use for `/gybis-req-check`.
+description: Use for `/gybis-req-check` or `/gr-check`.
 disable-model-invocation: true
 ---
 

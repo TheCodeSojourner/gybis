@@ -96,7 +96,19 @@ Within the current slice, use the familiar TDD cycle:
 
 After the focused check passes, run the relevant broader quality gates for the repository, such as formatting, compilation, sanitizers, coverage, traceability, documentation checks, and documentation-example compilation.
 
-## 9. Record Durable Knowledge
+## 9. Use Umbrella Operations Carefully
+
+Use `/gybis-check`, `/gybis-refine`, and `/gybis-weed` when a complete ordered pass is useful:
+
+- `/gybis-check` runs requirements, vocabulary, architecture, and specifications in layer order.
+- `/gybis-refine` runs the same domains in refinement order.
+- `/gybis-weed` runs the adjacent boundaries in requirements/vocabulary, vocabulary/architecture, architecture/specs, and specs/tests/code order.
+
+These umbrella commands do not replace the domain skills or inherit a shared write approval. They delegate each child in normal write-if-needed mode. Each domain check, refiner, or weed skill keeps its own write scope and requests approval according to its contract.
+
+The umbrella commands make no direct writes. A domain child may create or modify its owned artifact only when its normal validation and approval rules permit it. Recheck or verify every modified domain through the owning skill.
+
+## 10. Record Durable Knowledge
 
 When the increment reveals a decision, mistake, reusable pattern, or unresolved question, record it in the repository's `mementum/` system. Update working state after significant changes so the next session can resume without reconstructing the reasoning.
 

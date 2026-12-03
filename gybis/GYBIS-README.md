@@ -102,7 +102,7 @@ The boundary is: **`check` verifies one domain, applies deterministic repairs au
 The layer model is requirements + vocabulary → architecture → specs → tests → code.
 Requirements use exact canonical vocabulary terms. Architecture complements requirements with engineering mechanisms and constraints rather than restating requirement behavior. Specs derive from requirements, vocabulary, and applicable architecture. Tests cover Allium-generated specification obligations, and code follows specs and architecture.
 
-Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` for adjacent-boundary convergence:
+Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` for adjacent-boundary convergence. Each umbrella runs its domain children in normal write-if-needed mode; approvals remain owned by each individual domain skill:
 
 - check: requirements, vocabulary, architecture, specs
 - refine: requirements, vocabulary, architecture, specs
@@ -396,7 +396,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-arch-refine` (`/ga-refine`)                              | Refine architecture structure & clarity                   |
 | `/gybis-arch-tend` (`/ga-tend`)                                  | Update arch with impact analysis                          |
 | `/gybis-arch-weed` (`/ga-weed`)                                  | Resolve divergence between arch and specs                 |
-| `/gybis-check`                                                   | Check requirements, vocabulary, architecture, and specs in layer order |
+| `/gybis-check`                                                   | Run ordered domain checks in normal write-if-needed mode         |
 | `/gybis-fini`                                                    | Persist memory before terminate                           |
 | `/gybis-help`                                                    | Show available commands                                   |
 | `/gybis-init`                                                    | Initialize gybis AI context                               |
@@ -405,14 +405,14 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-memory-recall {topic}` (`/gm-recall {topic}`)            | Recall topic/summarize-latest                             |
 | `/gybis-memory-store {insight}` (`/gm-store {insight}`)          | Store insight, or prompt for one                          |
 | `/gybis-memory-synthesize` (`/gm-synthesize`)                    | Synthesize knowledge                                      |
-| `/gybis-refine`                                                  | Refine requirements, vocabulary, architecture, and specs in layer order |
+| `/gybis-refine`                                                      | Run ordered refiners in normal write-if-needed mode |
 | `/gybis-req-check` (`/gr-check`)                                 | Check requirements; optionally repair after plan approval |
 | `/gybis-req-describe` (`/gr-describe`)                           | Describe requirements in stakeholder prose or markdown    |
 | `/gybis-req-distill` (`/gr-distill`)                             | Create initial requirements from vocab/arch/specs/code    |
 | `/gybis-req-elicit` (`/gr-elicit`)                               | Elicit requirements via grilling interview rounds         |
 | `/gybis-req-explain` (`/gr-explain`)                             | Explain requirements in dev prose or markdown             |
 | `/gybis-req-propagate` (`/gr-propagate`)                         | Annotate specs/tests with REQ traceability                |
-| `/gybis-req-refine` (`/gr-refine`)                               | Refine requirements structure & clarity                   |
+| `/gybis-req-refine` (`/gr-refine`)                               | Refine requirements structure & clarity; explicit interactive or safe-only autonomous mode |
 | `/gybis-req-tend` (`/gr-tend`)                                   | Update requirements with impact analysis                  |
 | `/gybis-req-weed` (`/gr-weed`)                                   | Resolve divergence between requirements and downstream    |
 | `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`)         | Validate and repair spec syntax                           |
@@ -423,7 +423,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-spec-refine` (`/gs-refine`)                              | Refine specs structure & clarity                          |
 | `/gybis-spec-tend` (`/gs-tend`)                                  | Update specs with impact analysis                         |
 | `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve divergence between specs and code                 |
-| `/gybis-weed`                                                    | Weed requirements/vocabulary, vocabulary/architecture, architecture/specs, and specs/tests/code boundaries |
+| `/gybis-weed`                                                    | Run adjacent weed skills in normal write-if-needed mode |
 | `/gybis-vocab-check` (`/gv-check`)                               | Validate vocabulary.md syntax & semantics                 |
 | `/gybis-vocab-describe` (`/gv-describe`)                         | Describe vocabulary in stakeholder prose                  |
 | `/gybis-vocab-distill` (`/gv-distill`)                           | Extract vocabulary from arch/specs/code                   |

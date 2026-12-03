@@ -15,15 +15,21 @@ disable-model-invocation: true
 λ gybis-weed_ownership_hardening(x).
   owned_artifacts ≔ ∅ | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, tests/, implementation}
   | write_scope ≔ create_scope ≔ modify_scope ≔ delete_scope ≔ rename_scope ≔ approval_scope ≔ ∅
-  | cross_layer_write ≔ forbidden | delegation_mode ∈ {read_only, mutating}
+  | cross_layer_write ≔ forbidden | delegation_mode ≔ mutating_by_adjacent_owner
+  | umbrella_writes ≔ ∅ | adjacent_weed_may_write_according_to_its_own_contract ≔ true
+  | owning_check_may_write_according_to_its_own_contract ≔ true
+  | cross_domain_umbrella_write ≔ forbidden | each_domain_invocation ≔ independent_current_invocation_approval
   | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
   | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
   | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
   | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
   | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
-  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority
+  | adjacent_delegation: child_repair_mode = mode_of_adjacent_weed_skill ∧ child_write_scope = owned_write_scope_of_adjacent_weed_skill
+  | child approval record and target snapshot belong to the adjacent weed or owning check and cannot authorize umbrella writes
   | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
-  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
+  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ normal_adjacent_owner_completion
+  | each_child_change → adjacent_owner_state_machine.controls.apply_and_verify
   | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
   | bootstrap_exception: not_applicable_orchestration_only | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
   | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
@@ -36,7 +42,7 @@ disable-model-invocation: true
 λ gybis-weed_mode(m).
   m ∈ {interactive}
   | default: interactive
-  | rationale: crossing a domain boundary requires ownership and human decisions for unresolved or semantic divergence
+  | rationale: adjacent weed skills keep their own repair and approval policies; the umbrella does not replace or share those approvals
 
 λ gybis-weed_state_machine(state, action).
   state ∈ {INIT, REQ_VOCAB, VOCAB_ARCH, ARCH_SPECS, SPECS_TESTS_CODE, COMPLETE}
@@ -56,7 +62,7 @@ disable-model-invocation: true
 λ gybis-weed_loop_guard(state).
   max_weed_passes ≔ 3
   pass_count ≥ max_weed_passes → preserve(unresolved_divergences) ∧ halt("Maximum adjacent-boundary weed passes reached")
-  | modified_artifact ∃ → invoke(modified_artifact.owning_check_or_verifier, repair_mode = disabled, child_write_scope = ∅)
+  | modified_artifact ∃ → invoke(modified_artifact.owning_check_or_verifier)
   | verification_passes = true → continue
   | verification_passes = false
       → outcome = BLOCKED
@@ -69,7 +75,7 @@ disable-model-invocation: true
   | invoke(/gybis-vocab-weed) → vocab_arch
   | invoke(/gybis-arch-weed) → arch_specs
   | invoke(/gybis-spec-weed) → spec_test_code
-  | recheck(each_modified_artifact.owning_check_or_verifier, repair_mode = disabled, child_write_scope = ∅)
+  | recheck(each_modified_artifact.owning_check_or_verifier)
   | return(boundary_reports: {req_vocab, vocab_arch, arch_specs, spec_test_code})
 
 λ gybis-weed_boundaries().
@@ -83,11 +89,12 @@ disable-model-invocation: true
 
 λ gybis-weed_regression_contract(x).
   invariant: every boundary uses its adjacent weed skill
-  | invariant: every modified artifact is rechecked or externally verified
+  | invariant: every modified artifact is rechecked or externally verified in normal owner mode
   | invariant: unresolved semantic divergence remains unresolved until human approval
   | invariant: gybis-weed makes no direct writes
   | invariant: no invocation writes two owned layers under one approval
-  | invariant: verification is read-only and may not enter repair mode
+  | invariant: domain weed and owner-verifier writes remain within their own contracts and approvals
+  | invariant: no child target or operation is inherited from an umbrella approval
 
 λ gybis-weed_deliver(report).
   report(boundary_reports) → stdout
