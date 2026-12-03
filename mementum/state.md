@@ -1,3 +1,4 @@
+✅ session-64 | 2026-12-03 merged skill delegation and top-down weed changes into `main`; runtime behavior remains unverified
 ✅ session-60 | 2026-11-25 merged `feature/requirements-stage-dispositions` into `main` and deleted the feature branch
 ✅ session-59 | 2026-11-25 completed the consolidated `/gybis-arch-migrate` review and developer-prose summary
 ✅ session-58 | 2026-11-25 added the one-time `/gybis-arch-migrate` migration skill and synchronized command surfaces
@@ -52,17 +53,24 @@
 🌀 session-3 | 2026-05-15 skills table displayed, session-terminate attempted
 
 ## Working Memory
-- **Last updated**: 2026-11-25
-- **Sessions**: 60 (session-0 initialized through session-60 closeout)
-- **Last session ID**: session-60
-- **Status**: Session-60 closeout — merged `feature/requirements-stage-dispositions` into `main` as merge commit `04d08ef2019e6050a12def3f673fd9236832f9cd`; the feature branch was deleted. The `example/` directory remains untouched and untracked.
+- **Current work**: `feature/explicit-skill-dispatch` was fast-forwarded into `main` at `50c5afa` and deleted. Model-invocable public children, delegation result instructions, and top-down weed instructions are committed; runtime orchestration and approval enforcement remain unguaranteed. The local `main` branch is ahead of `origin/main`.
+- **Integration work**: Domain checks and refiners now declare structured delegation results; `/gybis-check` and `/gybis-refine` validate them before proceeding. Skill instructions cannot guarantee execution order or enforce permissions. Verify actual result handling and failure paths in the target harness; successful loading alone is not evidence of full orchestration.
+- **Probe limits**: Read-only probes stopped on missing prerequisites and malformed results; one refinement probe omitted a required convergence handoff, so the contracts now make those handoffs explicit and the no-write gate uses the preceding check as verification. In a subsequent probe the model loaded the requirements refiner and vocabulary check even though it ultimately reported the requirements result as unavailable. Skill loading supplies instructions, not isolated child execution or returned results, so the gates and ordering remain unenforced. Modified-domain, approval, and decline paths still need end-to-end verification; the existing requirements check/refiner approval-policy tension remains unresolved.
+- **Weed direction**: The user expects `/gybis-weed` to reconcile requirements → vocabulary, requirements + vocabulary → architecture, requirements + vocabulary + architecture → specs, and specs + architecture → tests/code, creating absent downstream artifacts. They chose umbrella-only semantics and delegated target-owner skills. Draft instructions enable those owners for model invocation; execution, write scope, approval, missing-target, and direct-command compatibility remain to be verified in the target harness.
+- **Weed probe**: A read-only missing-vocabulary probe loaded the proposed bootstrap skill, but the skill tool neither passed the requested parameters nor executed the bootstrap or returned its result. No approval or write occurred. The draft's comparison and verification gates are instructions, not runtime enforcement; approved write, decline, failure, and complete four-stage paths remain unverified. Avoid treating this draft as a working deterministic orchestrator.
+- **Open questions**: Does omitting `disable-model-invocation: false` change the observed host behavior? VS Code documents omission as defaulting to false; any change must also update the explicit-false skill contract check. Could an opt-in report-only mode reduce interaction without granting semantic-write approval? Can experimental VS Code `context: fork` provide usable child execution and results in this harness? None of these alternatives has been tested here.
+- **Recovery / next**: Before further instruction changes, reproduce a single read-only child check in the target harness and evaluate parameter passing, returned results, and ordering. If writes are later tested, explicitly cover approval, decline, failure, source protection, and the full four-stage path. Do not equate loading a skill with executing it or presume deterministic enforcement.
+- **Last updated**: 2026-12-03T14:37:04-07:00
+- **Sessions**: through session-64
+- **Last session ID**: session-64
+- **Status**: Session-64 closeout on `main`; `feature/explicit-skill-dispatch` was deleted after its fast-forward merge. The merge has not been pushed.
 
 ## Active Context
 - **Project**: gybis — Developer-Command-Driven AI-Assisted Spec-Driven Development (SDD) Stack
 - **Core stack**: Nucleus (math notation base context) + Allium (behavioral DSL) + Mementum (persistent memory)
 - **Architecture**: VSM derivative (5-layer architectural spec)
 - **GitHub**: TheCodeSojourner/gybis
-- **Latest work**: Session-44 added the skill-contract checker, namespaced internal Allium adapters, canonicalised existence notation, added gybis-vocab-propagate, and brought all memories to OKF conformance; commits 6b9cdc8 and 8e2002e await push.
+- **Latest work**: Session-64 merged the experimental delegation contracts and top-down weed instructions; their execution and permissions need verification in a host.
 
 ## Recent Activity
 - Initial commit: README with project definition, glossary, overview
