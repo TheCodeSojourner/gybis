@@ -888,3 +888,22 @@ Renamed `mementum/memories/human-owned-stage-readiness.md` → `mementum/memorie
   3. Push remains approval-gated.
 - **recover**: Read this closeout and `gybis-upserts.md`; inspect commit `980e975` and its 37 skill contracts; rerun focused contract checks before further behavior changes.
 - **repository_status**: Ownership hardening is committed as `980e975` (`Harden Gybis skill artifact ownership and approvals`), with 37 skill files changed. `git diff --check` and compacted structural, 26-clause, transition, authority, source/target snapshot, command-side-effect, and umbrella read-only audits passed. Push was not requested.
+
+## Session Closeout (2026-12-03, session-63)
+- **task**: Add `interactive` and `autonomous(safe_only)` modes to `/gybis-req-refine`, then align `/gybis-check`, `/gybis-refine`, and `/gybis-weed` with normal write-if-needed domain delegation.
+- **questions**:
+  - none blocking.
+  - Push remains approval-gated.
+- **decisions**:
+  - `/gybis-req-refine` now requires explicit human mode selection.
+  - Interactive mode proposes and approves restructuring actions.
+  - Autonomous mode is restricted to safe-only mechanical actions: formatting, duplicate whitespace cleanup, derived footer regeneration, and mechanically reversible representation.
+  - Splits, merges, moves, renumbering, rationale changes, and meaning changes remain interactive.
+  - `/gybis-check`, `/gybis-refine`, and `/gybis-weed` no longer disable child check or repair mode.
+  - The umbrella skills make no direct writes; each domain child keeps its own approval scope, target snapshot, and write authority.
+- **next**:
+  1. Run executable or contract checks for the updated umbrella and refine contracts.
+  2. Decide whether to add a permanent regression test or contract fixture for umbrella delegation mode.
+  3. Keep the separate architecture/vocabulary dual-format decision open.
+- **recover**: Read this closeout, commit `3704c68`, and inspect `gybis/.agents/skills/gybis-check/SKILL.md`, `gybis/.agents/skills/gybis-refine/SKILL.md`, `gybis/.agents/skills/gybis-weed/SKILL.md`, and `gybis/.agents/skills/gybis-req-refine/SKILL.md`.
+- **repository_status**: Skill and documentation upserts are committed as `3704c68` (`skills: run umbrella delegations in normal mode and add req-refine mode gate`). `gybis/GYBIS-README.md` and `gybis/GYBIS-DEV-WORKFLOW.md` were synchronized. The worktree is clean; push remains approval-gated.
