@@ -2,7 +2,7 @@
 name: gybis-vocab-propagate
 kind: domain
 description: Use for `/gybis-vocab-propagate` or `/gv-propagate`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-vocab-propagate(x).
@@ -36,6 +36,12 @@ disable-model-invocation: true
       ∧ approved_actions ≔ [{owner: gybis-vocab-propagate, operation: create, source: requirements/ ∪ vocabulary.md, target: architecture.md, expected_effect: create_initial_vsm_architecture}]
       ∧ resolved_write_scope ≔ concrete_paths({architecture.md})
       ∧ approval_scope ≔ resolved_write_scope
+  | parent = /gybis-weed → ask_human_to_approve_exact_create_action_and_source_snapshot
+      ∧ approval_record ≔ current_invocation_approval_for_exact_architecture_create
+      ∧ human_approved ≔ human_decision
+      ∧ approved_actions ≔ approval_record.approved_actions
+      ∧ resolved_write_scope ≔ approval_scope ≔ approval_record.resolved_paths
+  | parent = /gybis-weed ∧ human_approved ≠ true → outcome ≔ APPROVAL_DECLINED ∧ halt("Architecture creation not approved")
   | if(preapproved_repair_plan ∃): verify(preapproved_repair_plan.approved_by_human = true ∧ preapproved_repair_plan.approval_source = gybis-req-check) ∨ halt("Invalid parent repair authorization")
   | read(internal/reference/vsm-guide.md) → vsm_reference
   | transition(INIT → STARTUP_CHECKS)
@@ -210,4 +216,7 @@ disable-model-invocation: true
 
 λ gybis-vocab-propagate_deliver(x).
   | handoff: run /gybis-arch-check to validate generated architecture
+  | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
+      ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
+  | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation, handoffs: actual_handoffs})
   | return(complete = true)

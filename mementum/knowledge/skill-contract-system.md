@@ -43,6 +43,8 @@ Retired interaction tokens: `ai`, `auto`, `mixed`, `auto_polish`, `supervised`.
 - required header fields per kind (`purpose`, `input`, `output`, `interaction`,
   `gate` for domain)
 - `interaction` ∈ canonical set, and any mode gate admits no forbidden mode
+- nested public children allow model invocation; other public skills require
+  explicit invocation, and internal skills remain model-invocable
 - `_loop_role` ∈ canonical roles, with the loops reference read
 - every weeder verifies each artifact it writes
 - create-only skills carry an absence guard (`¬∃` or `∅`)
@@ -50,6 +52,11 @@ Retired interaction tokens: `ai`, `auto`, `mixed`, `auto_polish`, `supervised`.
 - boundary blocks present — `_boundary` for describe/explain, otherwise
   `_boundaries` + `_regression_contract`
 - absence spelling is `¬∃`/`∅`, never verbal `exists`
+
+The checker maintains an explicit list of model-invocable public children.
+Update it when a real nested invocation is added or removed; a suggested
+handoff alone is not an invocation. The checker is itself a skill contract,
+not independent runtime enforcement.
 
 ## Check vs act
 

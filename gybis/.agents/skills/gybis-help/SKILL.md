@@ -65,4 +65,4 @@ CRITICAL CONSTRAINTS:
 | `/gybis-vocab-propagate` (`/gv-propagate`) | Create initial architecture from req + vocab |
 | `/gybis-vocab-tend` (`/gv-tend`) | Update vocabulary with impact analysis |
 | `/gybis-vocab-weed` (`/gv-weed`) | Resolve divergence between vocab and downstream |
-| `/gybis-weed` | Run adjacent weed skills in normal write-if-needed mode |
+| `/gybis-weed` | Reconcile downstream layers in top-down source-of-truth order |

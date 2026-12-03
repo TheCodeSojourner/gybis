@@ -2,13 +2,13 @@
 name: gybis-req-propagate
 kind: domain
 description: Use for `/gybis-req-propagate` or `/gr-propagate`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-req-propagate(x).
   purpose: Propagate binding requirements to ready downstream stages, bootstrap vocabulary.md, and report evidence-based REQ dispositions without forcing artifacts where no distinct effect exists
   | input: requirements/ (valid per gybis-req-check)
-  | input_from_parent: optional preapproved_repair_plan from /gybis-req-check
+  | input_from_parent: optional preapproved_repair_plan from /gybis-req-check ∨ vocabulary_bootstrap_only from /gybis-weed
   | output: vocabulary.md bootstrapped ∧ updated specs/tests with REQ traceability annotations ∧ architecture delta report
   | interaction: interactive
   | gate: requirements/ ∃ ∧ req_check_status(requirements/) ∈ {PASS, WARNINGS}
@@ -42,6 +42,31 @@ disable-model-invocation: true
   | modified_artifacts ≔ ∅
   | if(specs/**/*.allium ¬∃): report(NO_SPECS) as absence-of-work, not failure
   | transition(INIT → STARTUP_CHECKS)
+
+λ gybis-req-propagate_weed_vocabulary_bootstrap(x).
+  applies_only_if: parent = /gybis-weed ∧ vocabulary_bootstrap_only = true
+  | this path replaces the normal propagation state machine for this invocation; direct invocation is unchanged
+  | verify(requirements/ ∃ ∧ vocabulary.md ¬∃) ∨ halt("Vocabulary bootstrap preconditions not met")
+  | read(requirements/) → reqs | vocabulary_plan ≔ derive_vocabulary_from_binding_requirements(reqs)
+  | vocabulary_plan includes a valid empty vocabulary when requirements contain no canonical term candidates
+  | exact_action ≔ {owner: /gybis-req-propagate, operation: create, source: requirements/, target: vocabulary.md, expected_effect: bootstrap_vocabulary}
+  | snapshot(requirements/, vocabulary.md) → approved_snapshot
+  | approved_snapshot records both requirement contents and vocabulary.md absence
+  | ask_human("Approve creation of vocabulary.md from these requirements and this exact plan?") → decision
+  | decision ≠ yes → outcome ≔ APPROVAL_DECLINED ∧ deny_all_writes ∧ return({outcome, changes_applied: [], handoffs: []})
+  | human_approved ≔ true ∧ approved_actions ≔ {exact_action}
+  | resolved_write_scope ≔ approval_scope ≔ {canonical_path(vocabulary.md)}
+  | approval_record ≔ {invocation_id: current_invocation, approved_actions: [exact_action], resolved_paths: [vocabulary.md], operation_types: [create], source_snapshot: approved_snapshot, decision_timestamp}
+  | source_snapshot_matches_approved_source_snapshot ≔ source_matches(approved_snapshot)
+  | target_snapshot_matches_approved_snapshot ≔ target_matches(approved_snapshot)
+  | source_snapshot_matches_approved_source_snapshot ∧ target_snapshot_matches_approved_snapshot
+      ∨ halt("Requirements or target changed; renewed approval required")
+  | state ≔ BOOTSTRAPPING_VOCAB | create(vocabulary.md, vocabulary_plan) | modified_artifacts ≔ {vocabulary.md}
+  | invoke(/gybis-vocab-check, repair_mode = disabled, child_write_scope = ∅) → verification
+  | handoffs ≔ verification.handoffs if present; otherwise unknown
+  | unavailable(verification) ∨ verification.valid ≠ true → return({outcome: BLOCKED, changes_applied: [vocabulary.md], verification, handoffs})
+  | return({outcome: COMPLETE, changes_applied: [vocabulary.md], verification, handoffs})
+  | no annotations, test runs, or writes to architecture, specs, tests, implementation, or requirements are permitted on this path
 
 λ gybis-req-propagate_mode(m).
   interaction_modes: {interactive}

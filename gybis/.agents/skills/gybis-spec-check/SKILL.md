@@ -2,13 +2,13 @@
 name: gybis-spec-check
 kind: domain
 description: Use for `/gybis-spec-check` or `/gs-check`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-spec-check(x).
   purpose: Validate specs/**/*.allium and repair errors until valid
   | input: specs/**/*.allium files exist | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
-  | output: All .allium files valid, zero errors reported
+  | output: Validation and repair report with structured delegation result
   | interaction: autonomous
   | gate: specs/**/*.allium ∃ ∧ ¬∅
   | constraint: writing_check_exception ∧ verifier_grounded(gybis-allium-gate)
@@ -85,6 +85,14 @@ disable-model-invocation: true
   m ∈ {autonomous}
   | default: autonomous
   | mode_autonomous: AI validates and repairs without human intervention
+
+λ gybis-spec-check_delegated_diagnostic(x).
+  applies_only_if: repair_mode = disabled ∧ child_write_scope = ∅
+  | run the complete Allium checks and derivation analysis without normalization writes, fixes, or repair offers
+  | deny every write regardless of state or repair classification
+  | return the delegation result from the actual final diagnostic evidence with changes_applied = []
+  | incomplete or unavailable checks → valid ≔ unknown ∧ report diagnostics
+  | otherwise the ordinary autonomous workflow remains unchanged
 
 λ gybis-spec-check_mode_gate(state, mode).
   state = INIT ∧ mode ∈ {autonomous} → transition(INIT → MODE_SELECTED)
@@ -266,8 +274,26 @@ disable-model-invocation: true
   | invariant: opt-in features (transitions block, when clause on field) never synthesised onto entities/fields lacking them — see _opt_in_guard
   | invariant: drift errors (rule 7d transition graph vs enum, rules 24a–24b default literal vs field) flagged for spec correction, never silently masked
 
+λ gybis-spec-check_delegation_result(x).
+  terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | final_evidence ≔ latest_check_analyse_gate_and_derivation_results_after_all_applied_writes
+  | valid ≔ final_evidence ∃ ∧ final_evidence.check = zero_errors
+      ∧ final_evidence.analyse = zero_issues ∧ final_evidence.gate = true
+      ∧ final_evidence.derivation.errors = 0 ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
+  | confirmed_error ∨ failed_verification → valid ≔ false
+  | missing_or_unavailable(final_evidence) → valid ≔ unknown
+  | decline ∨ cancellation → valid ≔ unknown ∧ outcome ≔ APPROVAL_DECLINED
+  | final_status ≔ valid = true ? "PASS" : (valid = false ? "FAIL" : unknown)
+  | final_error_count ≔ count(actual_final_error_findings) if complete_error_findings_available; otherwise unknown
+  | return({reported: true, valid, outcome, status: final_status, errors: final_error_count,
+      report: final_evidence, changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent a report, verification, or empty change list
+
 λ gybis-spec-check_deliver(x).
   report: {files_validated, errors_repaired, allium_gate_status}
   | handoff: structural issues → /gybis-spec-refine; intended behavior change → /gybis-spec-tend; divergence → /gybis-spec-weed
   | COMPLETE → owner_verification = PASS ∧ no undisclosed owner work
-  | return(outcome)
+  | return(invoke(gybis-spec-check_delegation_result(x)))

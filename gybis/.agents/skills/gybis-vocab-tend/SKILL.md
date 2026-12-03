@@ -2,7 +2,7 @@
 name: gybis-vocab-tend
 kind: domain
 description: Use for `/gybis-vocab-tend` or `/gv-tend`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-vocab-tend(x).
@@ -14,6 +14,7 @@ disable-model-invocation: true
 
 λ gybis-vocab-tend_startup(x).
   verify(vocabulary.md ∃) ∨ halt("vocabulary.md not found")
+  | parent = /gybis-weed → include(requirements/, read_scope) ∧ read(requirements/) → governing_requirements
   | read(vocabulary.md) → vocab_content
   | parse(vocab_content) → vocabulary_terms
   | if(architecture.md ∃): read(architecture.md) → arch_content
@@ -65,6 +66,7 @@ disable-model-invocation: true
 
 λ gybis-vocab-tend_elicit_feedback(vocabulary_terms).
   action: elicit_vocabulary_evolution_request
+  | parent = /gybis-weed → present parent-proposed requirement-grounded changes as suggestions; developer confirms or revises them
   | display: current_vocabulary_terms formatted as reference
   | prompt_strategy: ask what term(s) to modify, add, merge, or delete
   | sample_questions:
@@ -172,7 +174,7 @@ disable-model-invocation: true
   | ¬ delete(vocabulary.md)
 
 λ gybis-vocab-tend_local_ownership_hardening(x).
-  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md", architecture.md, specs/**/*.allium}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
+  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md", architecture.md, specs/**/*.allium} ∪ (parent = /gybis-weed ? {requirements/} : ∅)) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
   | 02 approved_action ≔ {owner, operation, source, target, expected_effect} ∧ ∀ action: action ∈ approved_actions | (action_changed ∨ target_changed → approval_invalidated) | approval_for_vocabulary ≠ downstream_replacement_authority
   | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(declared_create_pattern) ∧ create_scope ≠ ∅
   | 04 pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | source_change_affecting_action → approval_invalidated
@@ -212,4 +214,7 @@ disable-model-invocation: true
 λ gybis-vocab-tend_deliver(x).
   report: {terms_changed, affected_architecture, affected_specs}
   | handoffs: downstream_divergence → /gybis-arch-tend ∨ /gybis-spec-tend
+  | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
+      ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
+  | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation, handoffs: actual_handoffs})
   | return(outcome)

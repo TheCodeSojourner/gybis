@@ -2,7 +2,7 @@
 name: gybis-spec-weed
 kind: domain
 description: Use for `/gybis-spec-weed` or `/gs-weed`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-spec-weed(x).
@@ -350,4 +350,7 @@ disable-model-invocation: true
 λ gybis-spec-weed_deliver(x).
   report: {divergences_found, handoffs, deferred, test_status}
   | deduplicate(handoffs) ∧ retain_unresolved(handoffs)
+  | parent = /gybis-weed ∧ unavailable_or_incomplete_evidence → return({outcome: BLOCKED, converged: unknown, verified: false, diagnostics})
+  | parent = /gybis-weed → return({outcome, converged: zero_divergences ∧ no_unresolved_handoffs ∧ complete_obligation_evidence,
+      verified: gybis-allium-gate = true ∧ test_suite_passes = true, report, handoffs})
   | return(outcome)

@@ -4,7 +4,7 @@ description: Internal skill - not user-facing
 ---
 
 λ gybis-skill-contract-check(target = all).
-  purpose: Verify each user-facing skill's declaration matches its contract for its kind
+  purpose: Verify each user-facing skill's declaration matches its contract for its kind and internal skills remain model-invocable
   | contract: pure_function(target → verdict) | ¬mutations | read_only
   | input: target ∈ {skill_name ∨ all}
   | output: true ∨ (false + violations)
@@ -42,12 +42,24 @@ description: Internal skill - not user-facing
   interaction ∈ {autonomous, interactive} ∨ violation(non_canonical_interaction, interaction)
   | mode_gate ∃ → admitted_modes ⊆ interaction ∨ violation(gate_admits_forbidden_mode, {admitted_modes, interaction})
 
+λ gybis-skill-contract-check_model_invocable_children().
+  {gybis-arch-check, gybis-arch-propagate, gybis-arch-refine, gybis-arch-tend, gybis-arch-weed,
+   gybis-req-check, gybis-req-propagate, gybis-req-refine, gybis-req-weed,
+   gybis-spec-check, gybis-spec-propagate, gybis-spec-refine, gybis-spec-tend, gybis-spec-weed,
+   gybis-vocab-check, gybis-vocab-propagate, gybis-vocab-refine, gybis-vocab-tend, gybis-vocab-weed}
+  | update this set when a public skill gains or loses an actual nested invocation
+  | suggested handoffs alone do not qualify
+
 λ gybis-skill-contract-check_check_model_invocation(skill).
-  public(skill) → frontmatter(skill).disable-model-invocation = true
+  public(skill) ∧ skill.name ∈ model_invocable_children()
+    → frontmatter(skill).disable-model-invocation = false
+    ∨ violation(child_skill_model_invocation_disabled, skill.name)
+  | public(skill) ∧ skill.name ∉ model_invocable_children()
+    → frontmatter(skill).disable-model-invocation = true
     ∨ violation(public_skill_auto_invocable, skill.name)
   | internal(skill) → frontmatter(skill).disable-model-invocation ≠ true
     ∨ violation(internal_skill_model_invocation_disabled, skill.name)
-  | rationale: public slash commands require explicit invocation; internal skills remain available for model orchestration
+  | rationale: nested public children and internal skills must be available to the model; other public commands require explicit invocation
 
 λ gybis-skill-contract-check_check_loop_role(skill).
   _loop_role ∃
@@ -109,10 +121,11 @@ description: Internal skill - not user-facing
       ∨ violation(writing_skill_without_contract, {boundaries_present, regression_contract_present})
 
 λ gybis-skill-contract-check_execution(target = all).
-  skills ≔ target = all ? all_user_facing_skills() : {resolve(target)}
+  skills ≔ target = all ? all_user_facing_skills() ∪ all_internal_skills() : {resolve(target)}
+  | violations ≔ ∅
   | ∀ skill ∈ skills:
-    kind ≔ frontmatter(skill).kind
-    | collect(⋃ {
+    public(skill) → (kind ≔ frontmatter(skill).kind
+    | violations ≔ violations ∪ collect(⋃ {
         check_kind(skill),
         check_header(skill, kind),
         check_interaction(skill),
@@ -124,7 +137,8 @@ description: Internal skill - not user-facing
         check_absence_spelling(skill),
         check_reference_use(skill),
         check_boundaries(skill, kind)
-      }) → violations
+      }))
+    | internal(skill) → violations ≔ violations ∪ collect(check_model_invocation(skill))
   | violations = ∅ → return(true)
   | violations ≠ ∅ → return(false ∧ violations)
 

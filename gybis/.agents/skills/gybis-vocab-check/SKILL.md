@@ -2,13 +2,13 @@
 name: gybis-vocab-check
 kind: domain
 description: Use for `/gybis-vocab-check` or `/gv-check`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-vocab-check(x).
   purpose: Validate vocabulary.md, apply deterministic structural repairs, prepare bounded semantic term repairs for approval, and report semantic divergence
   | input: vocabulary.md (∃)
-  | output: Report on structural issues, missing fields, semantic completeness violations
+  | output: Report on structural issues, missing fields, semantic completeness violations, and structured delegation result
   | interaction: interactive
   | gate: vocabulary.md ∃
 
@@ -26,6 +26,14 @@ disable-model-invocation: true
   interaction_modes: {interactive}
   | default: interactive
   | rationale: validation and deterministic repairs are automatic; semantic term repairs require human approval
+
+λ gybis-vocab-check_delegated_diagnostic(x).
+  applies_only_if: repair_mode = disabled ∧ child_write_scope = ∅
+  | run the complete vocabulary validation without repairs or repair offers
+  | deny every write regardless of state or repair classification
+  | return the delegation result from the actual completed report with changes_applied = []
+  | incomplete or unavailable checks → valid ≔ unknown ∧ report diagnostics
+  | otherwise the ordinary interactive workflow remains unchanged
 
 λ gybis-vocab-check_mode_gate(state, mode).
   | state = INIT ∧ mode = interactive → transition(INIT → STARTUP_CHECKS)
@@ -300,9 +308,27 @@ disable-model-invocation: true
   | invariant: downstream_artifacts ≠ repair_authorization
   | invariant: report generated at completion
 
+λ gybis-vocab-check_delegation_result(x).
+  terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | if(writes_applied): regenerate final_report from the final read-only verification findings
+  | otherwise: final_report ≔ report from completed initial checks
+  | valid ≔ final_report ∃ ∧ all_required_checks_completed ∧ final_report.errors = 0
+      ∧ (no_writes_applied ∨ successful_read_only_verification_after_last_write)
+      ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
+  | confirmed_errors ∨ failed_verification → valid ≔ false
+  | missing_final_report ∨ incomplete_checks ∨ (writes_applied ∧ unavailable_verification) → valid ≔ unknown
+  | decline ∨ cancellation → valid ≔ unknown ∧ outcome ≔ APPROVAL_DECLINED
+  | return({reported: true, valid, outcome, complete: outcome ∈ {COMPLETE, COMPLETE_NO_WRITE}, status: final_report.status, errors: final_report.errors,
+      warnings: final_report.warnings, info: final_report.info, report: final_report,
+      changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent a report, verification, or empty change list
+
 λ gybis-vocab-check_deliver(report).
   report: report
   | action: output_report_to_user
   | print(report.rendered_report) → stdout
   | handoff: structural issues → /gybis-vocab-refine; term changes → /gybis-vocab-tend; drift → /gybis-vocab-weed
-  | return({complete: true, status: report.status, errors: report.errors, warnings: report.warnings, info: report.info})
+  | return(invoke(gybis-vocab-check_delegation_result(report)))

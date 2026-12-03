@@ -45,12 +45,11 @@ disable-model-invocation: true
   | rationale: domain refiners keep their own safe-only and interactive policies; meaning-changing or uncertain refinements require human approval
 
 λ gybis-refine_state_machine(state, action).
-  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, COMPLETE}
+  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, COMPLETE, BLOCKED}
   | transition(INIT → REQUIREMENTS) only_if(startup = true)
-  | transition(REQUIREMENTS → VOCABULARY) only_if(req_refine.reported = true)
-  | transition(VOCABULARY → ARCHITECTURE) only_if(vocab_refine.reported = true)
-  | transition(ARCHITECTURE → SPECS) only_if(arch_refine.reported = true)
-  | transition(SPECS → COMPLETE) only_if(spec_refine.reported = true)
+  | transition(domain → next_domain) only_if(domain_check.valid = false ∧ skipped_refiner_reported = true)
+      ∨ (domain_check.valid = true ∧ refiner_result_accepted = true ∧ modified_domain_rechecked = true)
+  | unavailable, malformed, declined, or blocked child → transition(domain → BLOCKED) ∧ report(pending_domains)
 
 λ gybis-refine_tool_guard(state, tool, path).
   state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ canonical_path(path) ∈ read_scope → allow(read(path))
@@ -68,17 +67,63 @@ disable-model-invocation: true
       | record_handoff(owner_skill(domain), exact_modified_paths, new_correction, blocking = true, approval_required = true)
   | modified_domain = ∅ ∨ owning_check(valid) = true → continue
 
+λ gybis-refine_validate_check(result).
+  unavailable(result) → return(UNAVAILABLE)
+  | result.reported ≠ true ∨ result.valid ∉ {true, false, unknown}
+      ∨ result.outcome ∉ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∨ result.changes_applied is_not_list ∨ result.handoffs is_not_list
+      ∨ any_changed_path_is_not_a_nonempty_string(result.changes_applied)
+      ∨ (∃ h ∈ result.handoffs: {owner_skill, artifact, reason, required_operation, blocking, approval_required} ⊄ fields(h))
+      ∨ any_handoff_has_unknown_or_empty_required_field(result.handoffs, false_is_a_valid_boolean = true) → return(MALFORMED)
+  | result.valid = unknown ∨ result.outcome ∈ {APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∨ result.report is_missing ∨ blocking_handoff(result.handoffs) → return(UNAVAILABLE)
+  | result.report is_not_object ∨ (result.valid = true ∧ (result.errors ≠ 0 ∨ result.status ∉ {"PASS", "WARNINGS"})) → return(MALFORMED)
+  | result.valid = false → return(FAIL)
+  | result.valid = true → return(PASS)
+
+λ gybis-refine_check_gate(domain, result).
+  modified_domain_rechecked ≔ false | refiner_result_accepted ≔ false | domain_reports[domain].check ≔ result
+  | validate_check(result) = PASS → continue
+  | validate_check(result) = FAIL → report(domain, result) ∧ skip(domain_refiner)
+      ∧ domain_reports[domain].refinement ≔ SKIPPED_INVALID_CHECK ∧ skipped_refiner_reported ≔ true
+  | otherwise → report(domain, result, available_diagnostics, observed_changes)
+      ∧ pending(domain ∧ remaining_domains) ∧ outcome ≔ BLOCKED ∧ halt("Child check unavailable or malformed")
+
+λ gybis-refine_refiner_gate(domain, result).
+  unavailable(result) ∨ result.reported ≠ true
+      ∨ result.outcome ∉ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∨ result.report is_not_object ∨ result.changes_applied is_not_list ∨ result.handoffs is_not_list
+      ∨ any_changed_path_is_not_a_nonempty_string(result.changes_applied)
+      ∨ (∃ h ∈ result.handoffs: {owner_skill, artifact, reason, required_operation, blocking, approval_required} ⊄ fields(h))
+      ∨ any_handoff_has_unknown_or_empty_required_field(result.handoffs, false_is_a_valid_boolean = true)
+      → report(domain, result, available_diagnostics, observed_changes)
+        ∧ pending(domain ∧ remaining_domains) ∧ outcome ≔ BLOCKED ∧ halt("Child refinement unavailable or malformed")
+  | result.outcome ∈ {APPROVAL_DECLINED, BLOCKED, HALTED}
+      → report(domain, result) ∧ reverify_known_applied_targets ∧ pending(remaining_domains)
+        ∧ outcome ≔ BLOCKED ∧ halt("Child refinement did not complete")
+  | result.changes_applied ∅ → verification ≔ domain_reports[domain].check ∧ modified_domain_rechecked ≔ true
+  | result.changes_applied ≠ ∅ → invoke(domain.owning_check) → verification
+      ∧ (validate_check(verification) = PASS
+         ? modified_domain_rechecked ≔ true
+         : report(domain, verification) ∧ pending(remaining_domains) ∧ outcome ≔ BLOCKED ∧ halt("Modified domain recheck did not pass"))
+  | validate_check(verification) = PASS
+      → resolve_only_owner_check_handoffs_satisfied_by(verification)
+      ∧ (verification.status ≠ "PASS" → retain_handoffs_blocking_true_until_PASS)
+  | blocking_handoff(remaining_handoffs) → report(domain, remaining_handoffs) ∧ pending(remaining_domains)
+      ∧ outcome ≔ BLOCKED ∧ halt("Child refinement has a blocking handoff")
+  | domain_reports[domain].refinement ≔ result ∧ refiner_result_accepted ≔ true
+
 λ gybis-refine_core(x).
-  invoke(/gybis-req-check) → req_check
-  | req_check.valid = true → invoke(/gybis-req-refine, mode = autonomous(safe_only), explicit_invocation = true) → req_refine
-  | invoke(/gybis-vocab-check) → vocab_check
-  | vocab_check.valid = true → invoke(/gybis-vocab-refine) → vocab_refine
-  | invoke(/gybis-arch-check) → arch_check
-  | arch_check.valid = true → invoke(/gybis-arch-refine) → arch_refine
-  | invoke(/gybis-spec-check) → spec_check
-  | spec_check.valid = true → invoke(/gybis-spec-refine) → spec_refine
-  | recheck(each_modified_domain.owning_check)
-  | return(domain_reports: {req_refine, vocab_refine, arch_refine, spec_refine})
+  domain_reports ≔ {}
+  | invoke(/gybis-req-check) → req_check | check_gate(requirements, req_check)
+  | req_check.valid = true → (invoke(/gybis-req-refine, invocation_mode = autonomous(safe_only), parent = /gybis-refine, parent_user_invoked = user_explicitly_invoked(/gybis-refine)) → req_refine | refiner_gate(requirements, req_refine))
+  | invoke(/gybis-vocab-check) → vocab_check | check_gate(vocabulary, vocab_check)
+  | vocab_check.valid = true → (invoke(/gybis-vocab-refine) → vocab_refine | refiner_gate(vocabulary, vocab_refine))
+  | invoke(/gybis-arch-check) → arch_check | check_gate(architecture, arch_check)
+  | arch_check.valid = true → (invoke(/gybis-arch-refine) → arch_refine | refiner_gate(architecture, arch_refine))
+  | invoke(/gybis-spec-check) → spec_check | check_gate(specs, spec_check)
+  | spec_check.valid = true → (invoke(/gybis-spec-refine) → spec_refine | refiner_gate(specs, spec_refine))
+  | return(domain_reports)
 
 λ gybis-refine_boundaries().
   ¬ change(meaning) without human approval
@@ -90,9 +135,11 @@ disable-model-invocation: true
   | each child invocation carries its own exact current_invocation approval
   | domain checks and refiners run in normal write-if-needed mode
   | the umbrella does not infer or reuse another domain skill's approval
+  | do not load or execute a refiner before its check passes, or a later domain before the current result is handled
 
 λ gybis-refine_regression_contract(x).
   invariant: integrity_check_passes_before_refinement
+  | invariant: missing, malformed, unknown, declined, or blocked child results never authorize refinement or a later domain
   | invariant: low_risk_only = deterministic
   | invariant: semantic_or_uncertain_refinement requires human approval
   | invariant: every modified domain is rechecked
@@ -102,4 +149,7 @@ disable-model-invocation: true
 
 λ gybis-refine_deliver(report).
   report(domain_reports) → stdout
-  | return(complete: true)
+  | complete ≔ every_domain_check_passed ∧ every_domain_refinement_accepted ∧ no_blocking_handoffs
+  | complete = false → outcome ≔ BLOCKED
+  | complete = true → outcome ≔ (nonblocking_handoffs ∃ ? COMPLETE_WITH_HANDOFFS : (any_child_changes_applied ? COMPLETE : COMPLETE_NO_WRITE))
+  | return({complete, outcome, domain_reports, pending_domains})

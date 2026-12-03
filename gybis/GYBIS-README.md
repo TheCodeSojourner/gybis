@@ -102,11 +102,30 @@ The boundary is: **`check` verifies one domain, applies deterministic repairs au
 The layer model is requirements + vocabulary → architecture → specs → tests → code.
 Requirements use exact canonical vocabulary terms. Architecture complements requirements with engineering mechanisms and constraints rather than restating requirement behavior. Specs derive from requirements, vocabulary, and applicable architecture. Tests cover Allium-generated specification obligations, and code follows specs and architecture.
 
-Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` for adjacent-boundary convergence. Each umbrella runs its domain children in normal write-if-needed mode; approvals remain owned by each individual domain skill:
+Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` for top-down convergence. Child skills retain their own write scopes and approval policies:
 
 - check: requirements, vocabulary, architecture, specs
 - refine: requirements, vocabulary, architecture, specs
-- weed: requirements/vocabulary, vocabulary/architecture, architecture/specs, specs/tests/code
+- weed: requirements → vocabulary; requirements and vocabulary → architecture; requirements, vocabulary, and architecture → specifications; specifications and architecture → tests and code
+
+The check, refine, and weed domain children and the propagate and tend owners
+used by `/gybis-weed` allow model invocation. This also permits independent
+model selection in compatible hosts; it does not guarantee delegation or
+enforce approval and write boundaries. When the human invokes `/gybis-refine`,
+it selects safe-only autonomous mode for `/gybis-req-refine`; direct
+invocations still require a human mode choice.
+
+`/gybis-weed` asks the applicable target owner to create missing downstream
+artifacts or apply approved corrections, then verifies each stage before
+proceeding. It does not change upstream sources to resolve a divergence.
+Standalone domain weed skills retain their own existing behavior. These are
+instructions rather than guaranteed runtime sequencing or permissions.
+
+Domain checks return a structured result with their validity, outcome, report,
+actual changes, and handoffs. The check and refine umbrellas stop when a child
+result is unavailable or malformed; they do not treat unknown verification as
+success. Refine skips a domain refiner when its check confirms invalidity.
+These are skill instructions, not a harness-enforced execution protocol.
 
 The pattern is intentionally hierarchical: run `check` first. It verifies one domain, applies deterministic repairs automatically, and proposes bounded semantic repairs for approval. Its findings nominate `refine`; `tend` applies human-requested meaning changes within one domain, and `weed` reconciles adjacent layers that no longer agree. The human approves semantic repairs and cross-domain decisions; deterministic repairs remain within the owning domain.
 
@@ -423,7 +442,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-spec-refine` (`/gs-refine`)                              | Refine specs structure & clarity                          |
 | `/gybis-spec-tend` (`/gs-tend`)                                  | Update specs with impact analysis                         |
 | `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve divergence between specs and code                 |
-| `/gybis-weed`                                                    | Run adjacent weed skills in normal write-if-needed mode |
+| `/gybis-weed`                                                    | Reconcile downstream layers in top-down source-of-truth order |
 | `/gybis-vocab-check` (`/gv-check`)                               | Validate vocabulary.md syntax & semantics                 |
 | `/gybis-vocab-describe` (`/gv-describe`)                         | Describe vocabulary in stakeholder prose                  |
 | `/gybis-vocab-distill` (`/gv-distill`)                           | Extract vocabulary from arch/specs/code                   |

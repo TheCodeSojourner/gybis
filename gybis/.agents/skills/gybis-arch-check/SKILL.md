@@ -2,13 +2,13 @@
 name: gybis-arch-check
 kind: domain
 description: Use for `/gybis-arch-check` or `/ga-check`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-arch-check(x).
   purpose: Validate architecture.md internal integrity, apply deterministic structural repairs, prepare bounded semantic repairs for approval, and produce a diagnostic report
   | input: architecture.md (∃)
-  | output: Severity-tagged findings with recommended next actions
+  | output: Severity-tagged findings with recommended next actions and structured delegation result
   | interaction: interactive
   | gate: architecture.md ∃
 
@@ -31,6 +31,14 @@ disable-model-invocation: true
   m ∈ {autonomous, interactive}
   | default: autonomous
   | mode_autonomous: deterministic validation and repairs only
+
+λ gybis-arch-check_delegated_diagnostic(x).
+  applies_only_if: repair_mode = disabled ∧ child_write_scope = ∅
+  | run the complete architecture validation without repairs or repair offers
+  | deny every write regardless of state or repair classification
+  | return the delegation result from the actual completed report with changes_applied = []
+  | incomplete or unavailable checks → valid ≔ unknown ∧ report diagnostics
+  | otherwise the ordinary mode workflow remains unchanged
   | mode_interactive: approval is required for semantic repairs
 
 λ gybis-arch-check_mode_gate(state, mode).
@@ -317,6 +325,28 @@ disable-model-invocation: true
   | invariant: downstream_findings → pending_or_handoff
   | invariant: downstream_artifacts ≠ repair_authorization
 
+λ gybis-arch-check_delegation_result(x).
+  terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | if(writes_applied): regenerate final_report from the final read-only verification findings
+  | otherwise: final_report ≔ report from completed initial checks
+  | owner_verification ≔ missing_final_report ∨ (writes_applied ∧ unavailable_verification) ? UNAVAILABLE
+      : (final_report.status = "PASS" ∧ (no_writes_applied ∨ successful_read_only_verification_after_last_write) ? PASS : FAIL)
+  | owner_verification = FAIL ∧ outcome = COMPLETE → outcome ≔ COMPLETE_WITH_HANDOFFS
+  | valid ≔ final_report ∃ ∧ all_required_checks_completed ∧ final_report.errors = 0
+      ∧ owner_verification = PASS ∧ (no_writes_applied ∨ successful_read_only_verification_after_last_write)
+      ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
+  | confirmed_errors ∨ failed_verification ∨ owner_verification = FAIL → valid ≔ false
+  | missing_final_report ∨ incomplete_checks ∨ owner_verification ∈ {UNAVAILABLE, MALFORMED}
+      ∨ (writes_applied ∧ unavailable_verification) → valid ≔ unknown
+  | decline ∨ cancellation → valid ≔ unknown ∧ outcome ≔ APPROVAL_DECLINED
+  | return({reported: true, valid, outcome, owner_verification, status: final_report.status,
+      errors: final_report.errors, warnings: final_report.warnings, info: final_report.info,
+      report: final_report, changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent a report, verification, or empty change list
+
 λ gybis-arch-check_deliver(report).
   report: findings with recommended next actions
   | print(report) → stdout
@@ -325,4 +355,4 @@ disable-model-invocation: true
   | handoff: {owner_skill: exact_downstream_owner, artifact: exact_downstream_path, reason: downstream_divergence, required_operation: modify, blocking: false, approval_required: true}
   | owner_verification ≔ report.status = "PASS" ? PASS : FAIL
   | outcome ≔ owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS
-  | return({outcome, owner_verification, status: report.status, errors: report.errors, warnings: report.warnings, info: report.info})
+  | return(invoke(gybis-arch-check_delegation_result(report)))

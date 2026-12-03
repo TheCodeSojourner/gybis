@@ -2,7 +2,7 @@
 name: gybis-vocab-refine
 kind: domain
 description: Use for `/gybis-vocab-refine` or `/gv-refine`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-vocab-refine(x).
@@ -297,5 +297,11 @@ disable-model-invocation: true
 
 λ gybis-vocab-refine_deliver(x).
   report: {refinements_applied, semantic_preservation_status}
-  | handoff: run /gybis-vocab-check to confirm convergence
-  | return(complete = true)
+  | handoff: {owner_skill: /gybis-vocab-check, artifact: vocabulary.md, reason: confirm_convergence, required_operation: read_only_diagnostic, blocking: false, approval_required: false}
+  | terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | actual_terminal_outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_refinement_report ≔ report | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | return({reported: true, outcome: actual_terminal_outcome, report: actual_refinement_report,
+      changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent completion or an empty change list

@@ -44,16 +44,13 @@ disable-model-invocation: true
   | rationale: domain checks keep their own repair policy and may require human approval; the umbrella does not replace or share those approvals
 
 λ gybis-check_state_machine(state, action).
-  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, COMPLETE}
+  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, COMPLETE, BLOCKED}
   | transition(INIT → REQUIREMENTS) only_if(startup = true)
   | transition(REQUIREMENTS → VOCABULARY) only_if(req_result.reported = true ∧ req_result.valid = true)
-  | transition(REQUIREMENTS → COMPLETE) only_if(req_result.reported = true ∧ req_result.valid = false)
-  | transition(VOCABULARY → ARCHITECTURE) only_if(vocab_result.reported = true)
-  | transition(VOCABULARY → COMPLETE) only_if(vocab_result.valid = false)
-  | transition(ARCHITECTURE → SPECS) only_if(arch_result.reported = true)
-  | transition(ARCHITECTURE → COMPLETE) only_if(arch_result.valid = false)
-  | transition(SPECS → COMPLETE) only_if(spec_result.reported = true)
-  | upstream_failure → report(pending_downstream_stages) ∧ transition(domain_state → COMPLETE) ∧ ¬ invoke(downstream_checks)
+  | transition(VOCABULARY → ARCHITECTURE) only_if(vocab_result.reported = true ∧ vocab_result.valid = true)
+  | transition(ARCHITECTURE → SPECS) only_if(arch_result.reported = true ∧ arch_result.valid = true)
+  | transition(SPECS → COMPLETE) only_if(spec_result.reported = true ∧ spec_result.valid = true)
+  | failed, unavailable, or malformed child → report(pending_downstream_stages) ∧ transition(domain_state → BLOCKED) ∧ ¬ invoke(downstream_checks)
 
 λ gybis-check_tool_guard(state, tool, path).
   state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ canonical_path(path) ∈ read_scope → allow(read(path))
@@ -65,21 +62,35 @@ disable-model-invocation: true
 
 λ gybis-check_fixed_point(result).
   invoke(result.owning_check) → verification
-  | verification.valid = true → return(pass = true)
-  | verification.valid = false → collect(remaining_errors) ∧ return(pass = false)
+  | validate_child_result(verification) = PASS → return(pass = true)
+  | otherwise → collect(available_diagnostics) ∧ return(pass = false)
+
+λ gybis-check_validate_child_result(result).
+  unavailable(result) → return(UNAVAILABLE)
+  | result.reported ≠ true ∨ result.valid ∉ {true, false, unknown}
+      ∨ result.outcome ∉ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∨ result.changes_applied is_not_list ∨ result.handoffs is_not_list
+      ∨ any_changed_path_is_not_a_nonempty_string(result.changes_applied)
+      ∨ (∃ h ∈ result.handoffs: {owner_skill, artifact, reason, required_operation, blocking, approval_required} ⊄ fields(h))
+      ∨ any_handoff_has_unknown_or_empty_required_field(result.handoffs, false_is_a_valid_boolean = true)
+      → return(MALFORMED)
+  | result.valid = unknown ∨ result.outcome ∈ {APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∨ result.report is_missing ∨ blocking_handoff(result.handoffs) → return(UNAVAILABLE)
+  | result.report is_not_object ∨ (result.valid = true ∧ (result.errors ≠ 0 ∨ result.status ∉ {"PASS", "WARNINGS"})) → return(MALFORMED)
+  | result.valid = false → return(FAIL)
+  | result.valid = true → return(PASS)
+
+λ gybis-check_child_gate(domain, result).
+  validate_child_result(result) = PASS → continue
+  | otherwise → report(domain, result, available_diagnostics, observed_changes)
+      ∧ downstream_pending(domain) ∧ outcome ≔ BLOCKED ∧ halt("Child check did not produce a valid passing result")
 
 λ gybis-check_core(x).
-  invoke(/gybis-req-check) → req_result
-  | req_result.valid = false
-      ? (report(req_result) ∧ downstream_pending(requirements) ∧ halt("Upstream requirement check failed"))
-      : (invoke(/gybis-vocab-check) → vocab_result
-         | vocab_result.valid = false
-            ? (report(vocab_result) ∧ downstream_pending(vocabulary) ∧ halt("Upstream vocabulary check failed"))
-            : (invoke(/gybis-arch-check) → arch_result
-               | arch_result.valid = false
-                  ? (report(arch_result) ∧ downstream_pending(architecture) ∧ halt("Upstream architecture check failed"))
-                  : (invoke(/gybis-spec-check) → spec_result
-                     | return(domain_reports: {req_result, vocab_result, arch_result, spec_result}))))
+  invoke(/gybis-req-check) → req_result | child_gate(requirements, req_result)
+  | invoke(/gybis-vocab-check) → vocab_result | child_gate(vocabulary, vocab_result)
+  | invoke(/gybis-arch-check) → arch_result | child_gate(architecture, arch_result)
+  | invoke(/gybis-spec-check) → spec_result | child_gate(specs, spec_result)
+  | return(domain_reports: {req_result, vocab_result, arch_result, spec_result})
 
 λ gybis-check_boundaries().
   ¬ inspect(lower_layer) when the owning upstream check fails
@@ -91,10 +102,12 @@ disable-model-invocation: true
   | each domain check repairs only the domain owned by that check
   | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED}
   | owner_verification ∈ {UNAVAILABLE, MALFORMED} → retain_pending_stage
+  | do not load or execute a downstream child until the preceding child result passes its gate
 
 λ gybis-check_regression_contract(x).
   invariant: each result remains separate
   | invariant: upstream failure produces pending downstream report, not implicit pass
+  | invariant: missing, malformed, unknown, declined, or blocked child results never authorize a downstream check
   | invariant: all modified artifacts are re-checked by their owning check
   | invariant: gybis-check makes no direct writes
   | invariant: domain checks may write only within their own contracts and approvals

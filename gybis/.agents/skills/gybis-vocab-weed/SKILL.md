@@ -2,7 +2,7 @@
 name: gybis-vocab-weed
 kind: domain
 description: Use for `/gybis-vocab-weed` or `/gv-weed`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-vocab-weed(x).

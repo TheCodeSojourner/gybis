@@ -2,16 +2,16 @@
 name: gybis-req-refine
 kind: domain
 description: Use for `/gybis-req-refine` or `/gr-refine`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-req-refine(x).
   purpose: Refine requirements structure and clarity locally — atomicity, deduplication, module organization — while preserving binding scope and avoiding cross-layer changes
-  | input: requirements/ ∃ ∧ optional preapproved_repair_plan
-  | output: restructured requirements/ preserving designator semantics
+  | input: requirements/ ∃ ∧ optional preapproved_repair_plan ∧ optional {invocation_mode, parent, parent_user_invoked}
+  | output: restructured requirements/ preserving designator semantics and structured delegation result
   | interaction: interactive ∨ autonomous(safe_only)
-  | gate: requirements/ ∃ ∧ explicit_human_mode_selection() ≡ true
-  | fail_closed: missing_human_mode_selection → halt("Human mode selection is required")
+  | gate: requirements/ ∃ ∧ authorized_mode_selection ≡ true
+  | fail_closed: missing_authorized_mode_selection → halt("An authorized refine mode selection is required")
 
 λ gybis-req-refine_ownership_hardening(x).
   owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation} | write_scope ≔ requirements/
@@ -37,7 +37,7 @@ disable-model-invocation: true
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-refine_startup(x).
-  verify(explicit_human_mode_selection() = true) ∨ halt("Human mode selection is required")
+  verify(authorized_mode_selection = true) ∨ halt("An authorized refine mode selection is required")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
   | read(requirements/requirements-index.md) → index_content
@@ -50,25 +50,31 @@ disable-model-invocation: true
   | mode_interactive: AI proposes restructuring changes and waits for human approval before applying them
   | mode_autonomous: AI applies only exact safe-only mechanical changes; split, merge, move, renumber, rationale, and meaning changes require interactive approval
   | scope: autonomous ⇒ safe_only
-  | require_explicit: ¬explicit(mode_choice) → halt("Refine mode must be explicitly selected by human")
+  | require_explicit: direct_invocation → human_selects(mode_choice)
+  | parent_exception: parent = /gybis-refine ∧ parent_user_invoked = true → parent_may_select(autonomous(safe_only))
+  | otherwise → human_selects(mode_choice)
 
 λ gybis-req-refine_mode_selection(x).
-  explicit_invocation = true ∧ invocation_mode ∈ {interactive, autonomous(safe_only)}
-    ? selected_mode ≔ (invocation_mode = autonomous(safe_only) ? autonomous : invocation_mode)
-    : ask_developer("Refine mode? [interactive/autonomous]") → selected_mode
+  parent = /gybis-refine ∧ parent_user_invoked = true ∧ invocation_mode = autonomous(safe_only)
+    ? selected_mode ≔ autonomous ∧ mode_selection_source ≔ parent
+    : (human_explicitly_selected(invocation_mode) ∧ invocation_mode ∈ {interactive, autonomous(safe_only)}
+       ? selected_mode ≔ (invocation_mode = autonomous(safe_only) ? autonomous : invocation_mode)
+       : ask_developer("Refine mode? [interactive/autonomous]") → selected_mode
+       | mode_selection_source ≔ human)
   | selected_mode ∃ ∨ halt("Human mode selection is required; no implicit default")
   | selected_mode ∈ {interactive, autonomous} ∨ halt("Refine mode must be one of the supported options")
-  | return(mode_selected = true ∧ mode_selected_explicit = true ∧ mode = selected_mode)
+  | authorized_mode_selection ≔ mode_selection_source = human ∨ (mode_selection_source = parent ∧ selected_mode = autonomous)
+  | return({mode_selected: true, authorized_mode_selection, mode: selected_mode, mode_selection_source})
 
 λ gybis-req-refine_mode_gate(state, mode).
-  state = INIT ∧ mode ∈ {interactive, autonomous} ∧ mode_selected_explicit = true → transition(INIT → MODE_SELECTED)
-  | state = INIT ∧ ¬mode_selected_explicit → halt("Explicit human mode selection is required before startup")
+  state = INIT ∧ mode ∈ {interactive, autonomous} ∧ authorized_mode_selection = true → transition(INIT → MODE_SELECTED)
+  | state = INIT ∧ ¬authorized_mode_selection → halt("An authorized refine mode selection is required before startup")
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive, autonomous}) → halt("Invalid mode selection")
 
 λ gybis-req-refine_state_machine(state, action).
   state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ANALYSING_STRUCTURE, PROPOSING_RESTRUCTURE, APPROVAL, APPLYING, VERIFYING, COMPLETE, APPROVAL_DECLINED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
-  | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup = true ∧ mode_selected_explicit = true)
+  | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup = true ∧ authorized_mode_selection = true)
   | transition(STARTUP_CHECKS → ANALYSING_STRUCTURE) only_if(startup_checks = true)
   | transition(ANALYSING_STRUCTURE → PROPOSING_RESTRUCTURE) only_if(structure_analysis_complete = true)
   | transition(PROPOSING_RESTRUCTURE → COMPLETE) only_if(proposal_delivered = true ∧ approved_actions = ∅)
@@ -222,14 +228,21 @@ disable-model-invocation: true
   | invariant: ∀ restructured clause: semantics preserved (no meaning drift)
   | invariant: module footers consistent
   | invariant: all_modifications ⊆ requirements/
-  | invariant: explicit_human_mode_selection() ≡ true before STARTUP_CHECKS
+  | invariant: authorized_mode_selection = true before STARTUP_CHECKS
+  | invariant: mode_selection_source = parent → parent = /gybis-refine ∧ parent_user_invoked = true ∧ mode = autonomous ∧ scope = safe_only
   | invariant: mode = autonomous → only deterministic_safe_only actions applied
   | invariant: split, merge, move, renumber, rationale, and meaning changes require interactive approval
   | invariant: autonomous semantic_or_uncertain actions remain deferred and disclosed
   | invariant: source_scope_after = source_scope_snapshot for every read-only source
 
 λ gybis-req-refine_deliver(x).
-  handoff: run /gybis-req-check to confirm convergence
-  | handoff: renumbered designators with downstream annotations → /gybis-req-propagate to re-sync
+  handoff: {owner_skill: /gybis-req-check, artifact: requirements/, reason: confirm_convergence, required_operation: read_only_diagnostic, blocking: false, approval_required: false}
+  | renumbered designators with downstream annotations → handoff({owner_skill: /gybis-req-propagate, artifact: exact_downstream_paths, reason: resync_annotations, required_operation: modify, blocking: false, approval_required: true})
   | report: {actions_applied, designators_affected, renumber_map, deferred_actions}
-  | return(complete = true)
+  | terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | actual_terminal_outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_refinement_report ≔ report | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | return({reported: true, outcome: actual_terminal_outcome, report: actual_refinement_report,
+      changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent completion or an empty change list

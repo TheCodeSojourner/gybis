@@ -2,13 +2,13 @@
 name: gybis-req-check
 kind: domain
 description: Use for `/gybis-req-check` or `/gr-check`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-req-check(x).
   purpose: Validate requirements/ internal integrity and, after one explicit approval, repair safely resolvable findings in a bounded check-repair-recheck loop
   | input: requirements/requirements-index.md + requirements/requirements-{module}.md (exist)
-  | output: Severity-tagged findings and, when approved, a repair and verification summary
+  | output: Severity-tagged findings, repair and verification summary, and structured delegation result
   | interaction: interactive
   | gate: requirements/ ∃ ∧ index ∃
 
@@ -326,11 +326,28 @@ disable-model-invocation: true
   | invariant: human_declined → pending_approval = ∅ ∧ remaining_approval = ∅
   | invariant: no_approved_semantic_write after human_declined
 
+λ gybis-req-check_delegation_result(x).
+  terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
+  | outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
+  | actual_written_paths ≔ paths_written_in_this_invocation
+  | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
+  | if(writes_applied): regenerate final_report from the final read-only verification findings
+  | otherwise: final_report ≔ report from completed initial checks
+  | valid ≔ final_report ∃ ∧ all_required_checks_completed ∧ final_report.errors = 0
+      ∧ (no_writes_applied ∨ successful_read_only_verification_after_last_write)
+      ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
+  | confirmed_errors ∨ failed_verification → valid ≔ false
+  | missing_final_report ∨ incomplete_checks ∨ (writes_applied ∧ unavailable_verification) → valid ≔ unknown
+  | decline ∨ cancellation → valid ≔ unknown ∧ outcome ≔ APPROVAL_DECLINED
+  | return({reported: true, valid, outcome, status: final_report.status, errors: final_report.errors,
+      report: final_report, changes_applied: actual_written_paths, handoffs: actual_handoffs})
+  | unknown fields remain unknown with a diagnostic; never invent a report, verification, or empty change list
+
 λ gybis-req-check_deliver(report).
   report: concise_summary(report) ⊕ grouped_findings(report)
   | print(report) → stdout
   | if(actionable_findings ∃): build_repair_plan(read_only) → offer_repair(report)
-  | if(human_declined): print({outcome: APPROVAL_DECLINED, applied_actions, changes_applied: distinct(map(applied_actions, target)), pending_actions: unauthorized, remaining_approval: ∅}) → stdout ∧ return(outcome = APPROVAL_DECLINED)
+  | if(human_declined): print({outcome: APPROVAL_DECLINED, applied_actions, changes_applied: distinct(map(applied_actions, target)), pending_actions: unauthorized, remaining_approval: ∅}) → stdout ∧ return(invoke(gybis-req-check_delegation_result(report)))
   | if(human_approved): fixed_point_loop(check → plan → repair → verify, max_passes = 3, ask_approval_once = true)
   | print({changes_applied, validation_results, unresolved_blockers, final_status}) → stdout
-  | return(outcome)
+  | return(invoke(gybis-req-check_delegation_result(report)))

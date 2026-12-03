@@ -2,7 +2,7 @@
 name: gybis-req-weed
 kind: domain
 description: Use for `/gybis-req-weed` or `/gr-weed`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-req-weed(x).

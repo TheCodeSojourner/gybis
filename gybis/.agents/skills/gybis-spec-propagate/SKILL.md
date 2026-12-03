@@ -2,7 +2,7 @@
 name: gybis-spec-propagate
 kind: domain
 description: Use for `/gybis-spec-propagate` or `/gs-propagate`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-spec-propagate(x).
@@ -11,6 +11,7 @@ disable-model-invocation: true
   | output: Implementation code and test suite generated, consistent, passing, and supported by complete obligation evidence
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ obligation_evidence_complete = true
+  | parent = /gybis-weed: obligation_evidence_complete is a completion gate, not a precondition for creating missing tests or implementation
 
 λ gybis-spec-propagate_authority(x).
   scope ≔ {source: architecture.md ∪ concrete(scope_files), target: approved_s1_implementation_paths ∪ approved_s1_test_paths,
@@ -545,6 +546,10 @@ disable-model-invocation: true
 λ gybis-spec-propagate_deliver(x).
   report: {obligations_total, evidence_mappings, documented_nonapplicability, unresolved_obligations, implementation_status}
   | handoff: run /gybis-spec-weed to verify spec-code alignment
+  | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
+      ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
+  | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation,
+      approval_records: actual_records_for_applied_actions, handoffs: actual_handoffs})
   | return(outcome)
   | invariant: ∀ active_behavioral_obligation ∈ obligations, evidence_mapping ∨ documented_nonapplicability_with_alternative_verification at completion
   | invariant: ∀ evidence_mapping, artifact_and_specific_assertion_or_observation_relevant_to(obligation) at completion

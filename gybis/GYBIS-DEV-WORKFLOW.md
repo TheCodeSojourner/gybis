@@ -102,9 +102,21 @@ Use `/gybis-check`, `/gybis-refine`, and `/gybis-weed` when a complete ordered p
 
 - `/gybis-check` runs requirements, vocabulary, architecture, and specifications in layer order.
 - `/gybis-refine` runs the same domains in refinement order.
-- `/gybis-weed` runs the adjacent boundaries in requirements/vocabulary, vocabulary/architecture, architecture/specs, and specs/tests/code order.
+- `/gybis-weed` reconciles requirements into vocabulary; requirements and vocabulary into architecture; requirements, vocabulary, and architecture into specifications; then specifications and architecture into tests and code.
 
-These umbrella commands do not replace the domain skills or inherit a shared write approval. They delegate each child in normal write-if-needed mode. Each domain check, refiner, or weed skill keeps its own write scope and requests approval according to its contract.
+These umbrella commands do not replace the domain skills or inherit a shared write approval. Each invoked owner retains its own write scope and requests approval according to its contract. The weed umbrella delegates creation of missing downstream artifacts and approved repairs to their target owners; its top-down direction does not change the behavior of direct domain weed commands.
+
+Domain check, refine, and weed children, along with the propagate and tend
+owners used by `/gybis-weed`, permit model invocation, including independent
+selection by compatible hosts. This permits delegation but does not guarantee
+it or enforce write boundaries. A human-invoked `/gybis-refine` selects
+safe-only autonomous mode for requirements refinement; a direct
+`/gybis-req-refine` invocation requires a human mode choice.
+
+Check results report validity and actual changes. The check and refine umbrellas
+stop on unavailable or malformed child results; an unknown verification is not
+a pass. Refine skips a refiner when its check confirms invalidity. The skill
+instructions describe ordering and result validation but do not enforce them.
 
 The umbrella commands make no direct writes. A domain child may create or modify its owned artifact only when its normal validation and approval rules permit it. Recheck or verify every modified domain through the owning skill.
 

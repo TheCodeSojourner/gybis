@@ -2,7 +2,7 @@
 name: gybis-arch-propagate
 kind: domain
 description: Use for `/gybis-arch-propagate` or `/ga-propagate`.
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 λ gybis-arch-propagate(x).
@@ -208,4 +208,7 @@ disable-model-invocation: true
 λ gybis-arch-propagate_deliver(x).
   report: {specs_created, allium_gate_status}
   | handoff: {owner_skill: /gybis-spec-check, artifact: exact_created_specs, reason: verify_bootstrap, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
+  | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
+      ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
+  | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation, handoffs: actual_handoffs})
   | return(outcome = owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS)
