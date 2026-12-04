@@ -1,3 +1,5 @@
+🌀 session-65 | 2026-12-03 gybis-init: orientation complete; session-64 closeout, open questions, and untracked cljonic upsert plan reviewed
+✅ session-66 | 2026-12-04 committed the umbrella direct-owner upsert as `6c62334` on `more-upserts`; resolved the req-weed checker anomaly via req-propagate
 ✅ session-64 | 2026-12-03 merged skill delegation and top-down weed changes into `main`; runtime behavior remains unverified
 ✅ session-60 | 2026-11-25 merged `feature/requirements-stage-dispositions` into `main` and deleted the feature branch
 ✅ session-59 | 2026-11-25 completed the consolidated `/gybis-arch-migrate` review and developer-prose summary
@@ -53,17 +55,17 @@
 🌀 session-3 | 2026-05-15 skills table displayed, session-terminate attempted
 
 ## Working Memory
-- **Current work**: `feature/explicit-skill-dispatch` was fast-forwarded into `main` at `50c5afa` and deleted. Model-invocable public children, delegation result instructions, and top-down weed instructions are committed; runtime orchestration and approval enforcement remain unguaranteed. The local `main` branch is ahead of `origin/main`.
-- **Integration work**: Domain checks and refiners now declare structured delegation results; `/gybis-check` and `/gybis-refine` validate them before proceeding. Skill instructions cannot guarantee execution order or enforce permissions. Verify actual result handling and failure paths in the target harness; successful loading alone is not evidence of full orchestration.
-- **Probe limits**: Read-only probes stopped on missing prerequisites and malformed results; one refinement probe omitted a required convergence handoff, so the contracts now make those handoffs explicit and the no-write gate uses the preceding check as verification. In a subsequent probe the model loaded the requirements refiner and vocabulary check even though it ultimately reported the requirements result as unavailable. Skill loading supplies instructions, not isolated child execution or returned results, so the gates and ordering remain unenforced. Modified-domain, approval, and decline paths still need end-to-end verification; the existing requirements check/refiner approval-policy tension remains unresolved.
-- **Weed direction**: The user expects `/gybis-weed` to reconcile requirements → vocabulary, requirements + vocabulary → architecture, requirements + vocabulary + architecture → specs, and specs + architecture → tests/code, creating absent downstream artifacts. They chose umbrella-only semantics and delegated target-owner skills. Draft instructions enable those owners for model invocation; execution, write scope, approval, missing-target, and direct-command compatibility remain to be verified in the target harness.
-- **Weed probe**: A read-only missing-vocabulary probe loaded the proposed bootstrap skill, but the skill tool neither passed the requested parameters nor executed the bootstrap or returned its result. No approval or write occurred. The draft's comparison and verification gates are instructions, not runtime enforcement; approved write, decline, failure, and complete four-stage paths remain unverified. Avoid treating this draft as a working deterministic orchestrator.
-- **Open questions**: Does omitting `disable-model-invocation: false` change the observed host behavior? VS Code documents omission as defaulting to false; any change must also update the explicit-false skill contract check. Could an opt-in report-only mode reduce interaction without granting semantic-write approval? Can experimental VS Code `context: fork` provide usable child execution and results in this harness? None of these alternatives has been tested here.
-- **Recovery / next**: Before further instruction changes, reproduce a single read-only child check in the target harness and evaluate parameter passing, returned results, and ordering. If writes are later tested, explicitly cover approval, decline, failure, source protection, and the full four-stage path. Do not equate loading a skill with executing it or presume deterministic enforcement.
-- **Last updated**: 2026-12-03T14:37:04-07:00
-- **Sessions**: through session-64
-- **Last session ID**: session-64
-- **Status**: Session-64 closeout on `main`; `feature/explicit-skill-dispatch` was deleted after its fast-forward merge. The merge has not been pushed.
+- **Current work**: Session-66 closed. The genericized umbrella upsert was executed on `more-upserts` and committed by the human as `6c62334` (skills: make umbrellas autonomous direct owners and tighten model invocation; 19 files, +343/−389). `gybis-skill-upsert-plan.md` no longer exists in the worktree (human removed it after execution). Remaining after this closeout: only the session-66 state.md closeout edit itself, committed by `/gybis-fini`.
+- **Rewrite model**: Each umbrella runs its pass in the current session with no nested Gybis owner sessions: check runs the four layer checks in order and applies deterministic repairs; refine applies structural meaning-preserving refinements; weed creates missing downstream artifacts and corrects divergence directly per stage (REQUIREMENTS→VOCAB→ARCH→SPECS→TESTS_CODE→GENERATED_TRACE→DOCS_EVIDENCE→VERIFYING), never bending upstream sources. Semantic gaps stop with an exact blocker and ¬∃ approval machinery. Shared blocks: sequence (9-step model), conflict_resolution (7-level precedence), fixed-point loop (≤3 repair passes), stop_conditions, exact target planning, 13-field checkpoint format.
+- **Invocation graph change**: Only skills with actual nested invokers stay model-invocable: {arch-check, arch-weed, req-weed, spec-check, spec-weed, vocab-check}. Frontmatter `disable-model-invocation: true` was set on 12 previously umbrella-invoked publics (arch-propagate/refine/tend, req-check/propagate/refine, spec-propagate/refine/tend, vocab-propagate/refine/tend). Layer-skill-to-layer-skill invocations (e.g., vocab-tend→vocab-check, arch-refine→arch-weed, spec parents→spec-weed) are unchanged. The req-weed anomaly was resolved in session-66: req-propagate's deliver now carries `suggested_next: unresolved conflicts → invoke(/gybis-req-weed)`, matching the spec-propagate→spec-weed pattern; req-tend and arch-migrate keep prose handoffs, which alone would not qualify.
+- **Contract + docs sync**: `internal/gybis-skill-contract-check` children list matches the 6-entry set. GYBIS-DEV-WORKFLOW §9, GYBIS-README umbrella paragraphs + command table rows, and gybis-help rows for check/refine describe the direct-owner model. `mementum/knowledge/skill-contract-system.md` "Check vs act" section predates the direct-owner umbrellas (still describes approval-arc check semantics for layer checks — layer checks unchanged, so it is partially stale for the umbrella layer only).
+- **Validation done**: Hand-applied contract rules (kind, header fields, autonomous interaction, boundaries/regression presence, deterministic/semantic/VERIFYING tokens, ¬∃ operator-form fix, no `invoke(/gybis-` in umbrellas, verifier coverage per weed write_scope). Runtime verification in a harness remains open.
+- **Open questions**: Does omitting `disable-model-invocation: false` change the observed host behavior? Could an opt-in report-only mode reduce interaction? Can experimental VS Code `context: fork` provide usable child execution and results? None tested here.
+- **Recovery / next**: Branch `more-upserts` at `6c62334`, ahead of `main`; push approval-gated. Runtime probes of the three umbrellas in the target harness remain untested; skill instructions are not runtime enforcement. Consider surfacing the stale "Check vs act" framing in `mementum/knowledge/skill-contract-system.md` (propose only; human approves).
+- **Last updated**: 2026-12-04T14:45:00-07:00
+- **Sessions**: through session-66 (session-66 = umbrella direct-owner upsert + closeout)
+- **Last session ID**: session-66
+- **Status**: Session-66 closeout on `more-upserts` at `6c62334`; worktree clean after `/gybis-fini` commits mementum state. `more-upserts` is not yet merged to `main` and is not pushed.
 
 ## Active Context
 - **Project**: gybis — Developer-Command-Driven AI-Assisted Spec-Driven Development (SDD) Stack
@@ -915,3 +917,29 @@ Renamed `mementum/memories/human-owned-stage-readiness.md` → `mementum/memorie
   3. Keep the separate architecture/vocabulary dual-format decision open.
 - **recover**: Read this closeout, commit `3704c68`, and inspect `gybis/.agents/skills/gybis-check/SKILL.md`, `gybis/.agents/skills/gybis-refine/SKILL.md`, `gybis/.agents/skills/gybis-weed/SKILL.md`, and `gybis/.agents/skills/gybis-req-refine/SKILL.md`.
 - **repository_status**: Skill and documentation upserts are committed as `3704c68` (`skills: run umbrella delegations in normal mode and add req-refine mode gate`). `gybis/GYBIS-README.md` and `gybis/GYBIS-DEV-WORKFLOW.md` were synchronized. The worktree is clean; push remains approval-gated.
+
+## Session Orientation (2026-12-03, session-65)
+- **phase**: `/gybis-init` startup gate complete; no implementation task supplied.
+- **state_read**: `mementum/state.md`
+- **index_read**: `mementum/index.md`
+- **frontmatter_metadata_scanned**: all 40 `mementum/memories/*.md` (type/symbol/title) and all 5 `mementum/knowledge/*.md` (type/title/status) frontmatters
+- **focused_memories_read**:
+  - `mementum/memories/requirements-layer-family.md`
+  - `mementum/memories/propagate-seed-then-own.md`
+  - `mementum/memories/stage-readiness-result-normalization.md`
+- **focused_knowledge_read**:
+  - `mementum/knowledge/propagate-family.md`
+  - `mementum/knowledge/skill-contract-system.md`
+- **searches_run**:
+  - Worktree status and recent Mementum commit history (`git log -n 3 -- mementum/memories mementum/knowledge`)
+  - `upsert` across `gybis/.agents/skills` and `mementum/`
+  - `cljonic` across `mementum/` and `gybis/`
+  - `disable-model-invocation` across `gybis/.agents/skills`
+- **relevant_content_not_loaded**: `gybis-skill-upsert-plan.md` (root, untracked, 338 lines) was read in full; it targets the cljonic host repository, not this repo, so no gybis artifact was changed. `gybis-notes.md` and remaining memories/knowledge were not loaded (not needed for orientation).
+- **unresolved_questions**:
+  - Runtime verification of the session-64 delegation contracts in a host harness (parameter passing, returned results, ordering, approval/decline/failure paths) is still pending; skill loading is not execution evidence.
+  - The explicit-false skill contract check versus omitting `disable-model-invocation: false` remains untested; any change must update the checker.
+  - The dual-format `architecture.md`/`architecture/` and `vocabulary.md`/`vocabulary/` decision remains open.
+  - `main` is ahead of `origin/main`; push remains approval-gated.
+  - `gybis-skill-upsert-plan.md` is untracked; whether to track it, act on it, or move it to the cljonic host repo is an open human decision.
+- **repository_status**: Worktree had exactly one untracked file (`gybis-skill-upsert-plan.md`) before this orientation; `main` at `8a9c31e`, ahead of `origin/main`. This orientation modifies only `mementum/state.md` (uncommitted; commit remains human-owned via `/gybis-fini`).
