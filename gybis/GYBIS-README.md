@@ -108,31 +108,33 @@ Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain
 - refine: requirements, vocabulary, architecture, specs
 - weed: requirements → vocabulary; requirements and vocabulary → architecture; requirements, vocabulary, and architecture → specifications; specifications and architecture → tests and code
 
-The check, refine, and weed domain children and the propagate and tend owners
-used by `/gybis-weed` allow model invocation. This also permits independent
-model selection in compatible hosts; it does not guarantee delegation or
-enforce approval and write boundaries. When the human invokes `/gybis-refine`,
-it selects safe-only autonomous mode for `/gybis-req-refine`; direct
-invocations still require a human mode choice.
+The umbrellas `/gybis-check`, `/gybis-refine`, and `/gybis-weed` are
+autonomous direct owners. Each executes its pass in the current session
+without nested Gybis owner sessions: `/gybis-check` runs the four layer checks
+in order and applies deterministic repairs to the artifact it is checking;
+`/gybis-refine` applies structural, meaning-preserving refinements; and
+`/gybis-weed` creates missing downstream artifacts and applies corrections
+directly in the target layer. Only skills with actual nested invokers remain
+model-invocable; the remaining public commands require explicit invocation.
 
-`/gybis-weed` asks the applicable target owner to create missing downstream
-artifacts or apply approved corrections, then verifies each stage before
-proceeding. It does not change upstream sources to resolve a divergence.
-Standalone domain weed skills retain their own existing behavior. These are
-instructions rather than guaranteed runtime sequencing or permissions.
+`/gybis-weed` creates missing downstream artifacts or applies corrections
+directly in the target layer, then verifies each stage before proceeding. It
+does not change upstream sources to resolve a divergence. Standalone domain
+weed skills retain their own existing behavior. These are instructions rather
+than guaranteed runtime sequencing or permissions.
 
-Domain checks return a structured result with their validity, outcome, report,
-actual changes, and handoffs. The check and refine umbrellas stop when a child
-result is unavailable or malformed; they do not treat unknown verification as
-success. Refine skips a domain refiner when its check confirms invalidity.
-These are skill instructions, not a harness-enforced execution protocol.
+Each umbrella stops after an upstream failure and reports lower layers or
+stages as pending rather than an inferred pass; it never treats unknown
+verification as success. It re-runs the owning check of every artifact it
+modified. These are skill instructions, not a harness-enforced execution
+protocol. Commits and git automation remain human-owned.
 
-The pattern is intentionally hierarchical: run `check` first. It verifies one domain, applies deterministic repairs automatically, and proposes bounded semantic repairs for approval. Its findings nominate `refine`; `tend` applies human-requested meaning changes within one domain, and `weed` reconciles adjacent layers that no longer agree. The human approves semantic repairs and cross-domain decisions; deterministic repairs remain within the owning domain.
+The pattern is intentionally hierarchical: run `check` first. It verifies one domain and applies deterministic repairs automatically. Its findings nominate `refine`; `tend` applies human-requested meaning changes within one domain, and `weed` reconciles adjacent layers that no longer agree. Semantic repairs stop with a reported blocker rather than waiting on approval inside the skill; the human decides cross-domain questions after reading the final report.
 
 | Operation | When to use it                                    | Human role                                                         | Typical outcome                    |
 | --------- | ------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------- |
-| `check`   | You want a diagnostic pass before making changes  | Review findings; approve a scoped req-check repair plan if offered | Findings or a clean pass           |
-| `refine`  | `check` reports structural or clarity issues      | Approve local hygiene edits and verify meaning is preserved        | Clearer artifact with same meaning |
+| `check`   | You want a diagnostic pass before making changes  | Review findings; the skill reports any semantic blocker it stopped on | Findings or a clean pass           |
+| `refine`  | `check` reports structural or clarity issues      | Verify meaning is preserved in the final report                 | Clearer artifact with same meaning |
 | `tend`    | You know the intended refinement for one artifact | Explain the change, review impact, and approve edits               | A layer updated in place           |
 | `weed`    | The real problem is divergence between artifacts  | Choose which side should move, then approve the correction         | Layers realigned and re-verified   |
 
@@ -415,7 +417,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-arch-refine` (`/ga-refine`)                              | Refine architecture structure & clarity                   |
 | `/gybis-arch-tend` (`/ga-tend`)                                  | Update arch with impact analysis                          |
 | `/gybis-arch-weed` (`/ga-weed`)                                  | Resolve divergence between arch and specs                 |
-| `/gybis-check`                                                   | Run ordered domain checks in normal write-if-needed mode         |
+| `/gybis-check`                                                   | Check req, vocab, arch, and specs in layer order; apply deterministic repairs directly |
 | `/gybis-fini`                                                    | Persist memory before terminate                           |
 | `/gybis-help`                                                    | Show available commands                                   |
 | `/gybis-init`                                                    | Initialize gybis AI context                               |
@@ -424,7 +426,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-memory-recall {topic}` (`/gm-recall {topic}`)            | Recall topic/summarize-latest                             |
 | `/gybis-memory-store {insight}` (`/gm-store {insight}`)          | Store insight, or prompt for one                          |
 | `/gybis-memory-synthesize` (`/gm-synthesize`)                    | Synthesize knowledge                                      |
-| `/gybis-refine`                                                      | Run ordered refiners in normal write-if-needed mode |
+| `/gybis-refine`                                                      | Refine req, vocab, arch, and specs structurally, preserving meaning |
 | `/gybis-req-check` (`/gr-check`)                                 | Check requirements; optionally repair after plan approval |
 | `/gybis-req-describe` (`/gr-describe`)                           | Describe requirements in stakeholder prose or markdown    |
 | `/gybis-req-distill` (`/gr-distill`)                             | Create initial requirements from vocab/arch/specs/code    |

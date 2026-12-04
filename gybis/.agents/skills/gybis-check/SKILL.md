@@ -6,114 +6,113 @@ disable-model-invocation: true
 ---
 
 λ gybis-check(x).
-  purpose: Execute requirements, vocabulary, architecture, and specification checks in layer order, running each domain check in its normal write-if-needed mode
+  purpose: Check requirements, vocabulary, architecture, and specifications directly in layer order and apply deterministic evidence-backed repairs to each owned artifact, without nested Gybis owner sessions or approval stalls
   | input: optional project root
-  | output: separate domain reports ∧ downstream_pending_report
-  | interaction: interactive
+  | output: layer check reports ∧ repair log ∧ downstream_pending_report ∧ phase checkpoints
+  | interaction: autonomous
   | gate: project_root ∃
 
+λ gybis-check_sequence(x).
+  preflight: repository state ∧ owning skill contracts of the four layers
+  | snapshot: upstream sources ∧ current targets before planning
+  | read: binding contracts ∧ established conventions
+  | plan: derive exact writable targets from current evidence
+  | apply: only missing or contradictory evidence
+  | check: run the smallest owning check
+  | repair: same layer on failure ∧ re-run the owning check
+  | invalidate: re-run only directly affected downstream evidence
+  | checkpoint: emit after each completed phase
+
+λ gybis-check_conflict_resolution(x).
+  precedence: 1 binding stakeholder requirements | 2 canonical vocabulary | 3 binding architecture constraints | 4 active Allium behavior | 5 existing implementation and test conventions | 6 closest established repository API pattern | 7 least-surprising repository-native correction
+  | ¬ infer(stakeholder_meaning) without evidence
+  | resolved contradiction → record in session handoff ∨ mementum/state.md
+
 λ gybis-check_ownership_hardening(x).
-  owned_artifacts ≔ ∅ | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, project_stage_evidence}
-  | write_scope ≔ create_scope ≔ modify_scope ≔ delete_scope ≔ rename_scope ≔ approval_scope ≔ ∅
-  | cross_layer_write ≔ forbidden | delegation_mode ≔ mutating_by_domain_owner
-  | umbrella_writes ≔ ∅ | invoked_domain_check_may_write_according_to_its_own_contract ≔ true
-  | cross_domain_umbrella_write ≔ forbidden | each_domain_invocation ≔ independent_current_invocation_approval
-  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
-  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
-  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
-  | pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
+  read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, project_stage_evidence, generated public header, traceability snapshot}
+  | write_scope(state) ≔ owned_artifacts(state): {requirements/} at REQUIREMENTS | {vocabulary.md} at VOCABULARY | {architecture.md} at ARCHITECTURE | {specs/**/*.allium} at SPECS | ∅ at VERIFYING ∧ COMPLETE
+  | create_scope = modify_scope = delete_scope ≔ write_scope | approval_scope ≔ ∅ | nested_owner_session ≔ ∅
+  | the umbrella executes each layer check directly in the current session; internal tools (gybis-allium-check, gybis-allium-analyse, gybis-ref-check) are same-session functions, not owner sessions
+  | cross_layer_write ≔ forbidden | operation_not_declared → deny
+  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | target_drift_since_planning → re_plan
+  | pre_write: snapshot(target) matches planning snapshot ∨ re_plan("Target drifted") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
   | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
-  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority
-  | domain_delegation: child_repair_mode = mode_of_domain_check ∧ child_write_scope = owned_write_scope_of_domain_check
-  | child approval record and target snapshot belong to the domain check and cannot authorize umbrella writes
-  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
-  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ normal_domain_check_completion
-  | each_child_change → domain_check_state_machine.controls.apply_and_verify
-  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
-  | bootstrap_exception: not_applicable_orchestration_only | deterministic_repair_classes ≔ ∅ | repair_not_in_declared_classes → approval_or_handoff
-  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
-  | generated_scope ≔ ∅ | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ read_scope ∖ write_scope | hash(protected_source_scope) unchanged
+  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | git_automation ≔ forbidden: ¬ commit ∧ ¬ stage ∧ ¬ revert ∧ ¬ discard ∧ ¬ branch
+  | deterministic_repair ≔ repair(mechanically_backed_by_check_finding ∧ confined_to_owned_artifact) | semantic_repair ⇒ stop(exact_blocker ∧ proposed_resolution)
+  | repair_passes(layer) ≤ 3 | exceed → re-run a second falsifying check ∨ stop(exact_blocker)
+  | ¬ repair(upstream_artifact) merely to make downstream evidence pass
+  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | conflicting_scope_rules → deny_write
+  | generated_scope ≔ {generated public header, traceability snapshot} | inspect worktree state and relevant diffs before regeneration | docs/ → ¬ regenerate ∧ ¬ delete unless explicitly requested
+  | protected_source_scope ≔ read_scope ∖ write_scope(state) | hash(protected_source_scope) unchanged during the active layer
   | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
-  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
-  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
-  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets)
+  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, BLOCKED, HALTED}
 
 λ gybis-check_mode(m).
-  m ∈ {interactive}
-  | default: interactive
-  | rationale: domain checks keep their own repair policy and may require human approval; the umbrella does not replace or share those approvals
+  m ∈ {autonomous}
+  | default: autonomous
+  | rationale: layer checks and deterministic repairs proceed without per-layer approval; only the shared stop conditions halt the run
 
 λ gybis-check_state_machine(state, action).
-  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, COMPLETE, BLOCKED}
+  state ∈ {INIT, REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS, VERIFYING, COMPLETE, BLOCKED}
   | transition(INIT → REQUIREMENTS) only_if(startup = true)
-  | transition(REQUIREMENTS → VOCABULARY) only_if(req_result.reported = true ∧ req_result.valid = true)
-  | transition(VOCABULARY → ARCHITECTURE) only_if(vocab_result.reported = true ∧ vocab_result.valid = true)
-  | transition(ARCHITECTURE → SPECS) only_if(arch_result.reported = true ∧ arch_result.valid = true)
-  | transition(SPECS → COMPLETE) only_if(spec_result.reported = true ∧ spec_result.valid = true)
-  | failed, unavailable, or malformed child → report(pending_downstream_stages) ∧ transition(domain_state → BLOCKED) ∧ ¬ invoke(downstream_checks)
+  | transition(REQUIREMENTS → VOCABULARY) only_if(requirements valid ∧ repair log closed)
+  | transition(VOCABULARY → ARCHITECTURE) only_if(vocabulary valid)
+  | transition(ARCHITECTURE → SPECS) only_if(architecture valid)
+  | transition(SPECS → VERIFYING) only_if(specs valid)
+  | transition(VERIFYING → COMPLETE) only_if(all layer reports emitted ∧ downstream_pending_report emitted)
+  | layer check fails after repair passes → report(downstream stages as pending) ∧ outcome ≔ BLOCKED ∧ ¬ execute(downstream layers)
 
 λ gybis-check_tool_guard(state, tool, path).
-  state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ canonical_path(path) ∈ read_scope → allow(read(path))
+  canonical_path(path) ∈ read_scope → allow(read(path))
+  | state ∈ {REQUIREMENTS, VOCABULARY, ARCHITECTURE, SPECS} ∧ canonical_path(path) ∈ canonical_write_scope(state) → allow(write(path))
   | otherwise → deny(write(path))
 
 λ gybis-check_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
-  | otherwise → deny(write(path))
-
-λ gybis-check_fixed_point(result).
-  invoke(result.owning_check) → verification
-  | validate_child_result(verification) = PASS → return(pass = true)
-  | otherwise → collect(available_diagnostics) ∧ return(pass = false)
-
-λ gybis-check_validate_child_result(result).
-  unavailable(result) → return(UNAVAILABLE)
-  | result.reported ≠ true ∨ result.valid ∉ {true, false, unknown}
-      ∨ result.outcome ∉ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
-      ∨ result.changes_applied is_not_list ∨ result.handoffs is_not_list
-      ∨ any_changed_path_is_not_a_nonempty_string(result.changes_applied)
-      ∨ (∃ h ∈ result.handoffs: {owner_skill, artifact, reason, required_operation, blocking, approval_required} ⊄ fields(h))
-      ∨ any_handoff_has_unknown_or_empty_required_field(result.handoffs, false_is_a_valid_boolean = true)
-      → return(MALFORMED)
-  | result.valid = unknown ∨ result.outcome ∈ {APPROVAL_DECLINED, BLOCKED, HALTED}
-      ∨ result.report is_missing ∨ blocking_handoff(result.handoffs) → return(UNAVAILABLE)
-  | result.report is_not_object ∨ (result.valid = true ∧ (result.errors ≠ 0 ∨ result.status ∉ {"PASS", "WARNINGS"})) → return(MALFORMED)
-  | result.valid = false → return(FAIL)
-  | result.valid = true → return(PASS)
-
-λ gybis-check_child_gate(domain, result).
-  validate_child_result(result) = PASS → continue
-  | otherwise → report(domain, result, available_diagnostics, observed_changes)
-      ∧ downstream_pending(domain) ∧ outcome ≔ BLOCKED ∧ halt("Child check did not produce a valid passing result")
 
 λ gybis-check_core(x).
-  invoke(/gybis-req-check) → req_result | child_gate(requirements, req_result)
-  | invoke(/gybis-vocab-check) → vocab_result | child_gate(vocabulary, vocab_result)
-  | invoke(/gybis-arch-check) → arch_result | child_gate(architecture, arch_result)
-  | invoke(/gybis-spec-check) → spec_result | child_gate(specs, spec_result)
-  | return(domain_reports: {req_result, vocab_result, arch_result, spec_result})
+  for layer ∈ {requirements, vocabulary, architecture, specs} in layer order:
+    classify(artifact against its upstream contract) ∈ {represented, missing, contradictory, stale, no-change-needed, pending}
+    | missing ∨ contradictory ∧ evidence_backed → apply deterministic repair to the owned artifact
+    | run the smallest owning check directly:
+        requirements → structure and clause checks
+        | vocabulary → structure and semantic checks
+        | architecture → shape, hierarchy, coherence, and constraint checks
+        | specs → run gybis-allium-check ∧ gybis-allium-analyse over specs/**/*.allium
+    | check fails → repair the same layer ∧ re-run the owning check | ≤ 3 repair passes
+    | semantic gap ∨ persistent failure → stop(exact_blocker ∧ proposed_resolution) ∧ remaining layers report pending
+    | emit checkpoint(phase = layer)
+  | return(layer_reports ∧ repair_log ∧ downstream_pending_report)
+
+λ gybis-check_stop_conditions(x).
+  stop only for: mutually exclusive binding contracts | undefined stakeholder semantics | missing authoritative evidence | validation failure with no repository-native correction
+  | ¬ stop for ordinary approval prompts | ¬ stop for unavailable nested owner sessions; the umbrella runs every check directly
 
 λ gybis-check_boundaries().
-  ¬ inspect(lower_layer) when the owning upstream check fails
-  | ¬ change(nearby_domain)
-  | preserve(each_domain_check_repair_policy)
-  | domain checks run in normal write-if-needed mode
-  | umbrella does not infer or reuse another domain check's approval
-  | optional human approval is requested by each invoked domain check
-  | each domain check repairs only the domain owned by that check
-  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED}
-  | owner_verification ∈ {UNAVAILABLE, MALFORMED} → retain_pending_stage
-  | do not load or execute a downstream child until the preceding child result passes its gate
+  ¬ write(artifact of another layer)
+  | ¬ broaden(repair) into a weed reconciliation
+  | downstream stages report pending, never an inferred pass
+  | an upstream failure stops downstream progression
+  | internal tools are same-session functions; ¬ spawn(nested Gybis owner session)
+  | owner_verification ∈ {PASS, FAIL} | persistent FAIL → BLOCKED with the exact blocker
 
 λ gybis-check_regression_contract(x).
-  invariant: each result remains separate
-  | invariant: upstream failure produces pending downstream report, not implicit pass
-  | invariant: missing, malformed, unknown, declined, or blocked child results never authorize a downstream check
-  | invariant: all modified artifacts are re-checked by their owning check
-  | invariant: gybis-check makes no direct writes
-  | invariant: domain checks may write only within their own contracts and approvals
-  | invariant: domain check approval is current_invocation-scoped and is never inherited across domains
-  | interrupted_invocation → no reusable parent approval
+  invariant: every modified artifact is re-checked by its owning check after repair
+  | invariant: an upstream failure produces a pending downstream report, never an implicit pass
+  | invariant: repairs stay within the currently owned layer artifact
+  | invariant: protected upstream sources remain unchanged within each layer
+  | invariant: ∃ checkpoint after each completed phase
+  | invariant: no git automation, no commits, no repository-wide aggregate or strict gates
+  | interrupted_invocation → re_plan from snapshots
+
+λ gybis-check_checkpoint(phase).
+  WORKFLOW= | SKILL=gybis-check | API_OR_SCOPE= | MODE_OR_LAYER=phase | LAST_COMMAND_STATUS=
+  | COMPLETED= | MODIFIED_PATHS= | CURRENT_VALIDATIONS= | RUNTIME_PROBE_EVIDENCE= | EXAMPLE_AND_DOCS_EVIDENCE=
+  | INVALIDATED= | OPEN_DECISIONS= | NEXT_ACTION=
 
 λ gybis-check_deliver(report).
-  report(domain_results) → stdout
-  | handoff: failed domain → domain refine/tend/weed skill; unresolved upstream → pending downstream stages
+  report(layer_reports ∧ repair_log ∧ downstream_pending_report ∧ validation_results) → stdout
+  | report states: completed phases, modified paths, resolved divergences, unresolved blockers, validation results, and that commits and git automation remain human-owned
+  | downstream_pending: failed or blocked layer → all lower layers reported pending
+  | handoff: unresolved layer → the matching refine ∨ weed skill

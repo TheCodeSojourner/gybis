@@ -43,10 +43,10 @@ description: Internal skill - not user-facing
   | mode_gate ∃ → admitted_modes ⊆ interaction ∨ violation(gate_admits_forbidden_mode, {admitted_modes, interaction})
 
 λ gybis-skill-contract-check_model_invocable_children().
-  {gybis-arch-check, gybis-arch-propagate, gybis-arch-refine, gybis-arch-tend, gybis-arch-weed,
-   gybis-req-check, gybis-req-propagate, gybis-req-refine, gybis-req-weed,
-   gybis-spec-check, gybis-spec-propagate, gybis-spec-refine, gybis-spec-tend, gybis-spec-weed,
-   gybis-vocab-check, gybis-vocab-propagate, gybis-vocab-refine, gybis-vocab-tend, gybis-vocab-weed}
+  {gybis-arch-check, gybis-arch-weed,
+   gybis-req-weed,
+   gybis-spec-check, gybis-spec-weed,
+   gybis-vocab-check}
   | update this set when a public skill gains or loses an actual nested invocation
   | suggested handoffs alone do not qualify
 

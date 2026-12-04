@@ -2,7 +2,7 @@
 name: gybis-req-check
 kind: domain
 description: Use for `/gybis-req-check` or `/gr-check`.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 λ gybis-req-check(x).

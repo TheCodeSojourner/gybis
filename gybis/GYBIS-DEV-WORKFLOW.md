@@ -104,21 +104,28 @@ Use `/gybis-check`, `/gybis-refine`, and `/gybis-weed` when a complete ordered p
 - `/gybis-refine` runs the same domains in refinement order.
 - `/gybis-weed` reconciles requirements into vocabulary; requirements and vocabulary into architecture; requirements, vocabulary, and architecture into specifications; then specifications and architecture into tests and code.
 
-These umbrella commands do not replace the domain skills or inherit a shared write approval. Each invoked owner retains its own write scope and requests approval according to its contract. The weed umbrella delegates creation of missing downstream artifacts and approved repairs to their target owners; its top-down direction does not change the behavior of direct domain weed commands.
+These umbrella commands are autonomous direct owners. Each umbrella executes
+its pass itself in the current session, without nested Gybis owner sessions or
+per-layer approval stalls. Each umbrella owns one layer artifact or one stage's
+downstream targets at a time, applies only deterministic evidence-backed
+changes, and stops with an exact blocker when a change requires semantics the
+repository evidence does not define. `/gybis-weed` creates missing downstream
+artifacts and applies corrections directly in the target layer; its top-down
+direction does not change the behavior of direct domain weed commands.
 
-Domain check, refine, and weed children, along with the propagate and tend
-owners used by `/gybis-weed`, permit model invocation, including independent
-selection by compatible hosts. This permits delegation but does not guarantee
-it or enforce write boundaries. A human-invoked `/gybis-refine` selects
-safe-only autonomous mode for requirements refinement; a direct
-`/gybis-req-refine` invocation requires a human mode choice.
+The umbrella commands no longer delegate to domain children. Direct domain
+check, refine, weed, propagate, and tend commands keep their own contracts,
+write scopes, and mode rules. `disable-model-invocation` now defaults to true
+for the public skills the umbrellas no longer invoke; hosts select only the
+umbrellas and the skills that retain actual nested invokers.
 
-Check results report validity and actual changes. The check and refine umbrellas
-stop on unavailable or malformed child results; an unknown verification is not
-a pass. Refine skips a refiner when its check confirms invalidity. The skill
-instructions describe ordering and result validation but do not enforce them.
+Check results report validity and actual changes. Each umbrella stops on an
+upstream failure, reports lower layers or stages as pending rather than an
+inferred pass, and re-runs the owning check of every artifact it modified.
 
-The umbrella commands make no direct writes. A domain child may create or modify its owned artifact only when its normal validation and approval rules permit it. Recheck or verify every modified domain through the owning skill.
+Commits and git automation remain human-owned. Recheck or verify every
+modified artifact through the owning skill, and run the relevant broader
+quality gates for the repository after the focused checks pass.
 
 ## 10. Record Durable Knowledge
 

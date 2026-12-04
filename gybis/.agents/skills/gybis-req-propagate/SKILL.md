@@ -2,7 +2,7 @@
 name: gybis-req-propagate
 kind: domain
 description: Use for `/gybis-req-propagate` or `/gr-propagate`.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 λ gybis-req-propagate(x).
@@ -339,5 +339,5 @@ disable-model-invocation: false
   | invariant: annotations do not duplicate markers
 
 λ gybis-req-propagate_deliver(x).
-  | handoff: vocabulary conflicts → /gybis-vocab-tend; unresolved conflicts → /gybis-req-weed
+  | handoff: vocabulary conflicts → /gybis-vocab-tend | suggested_next: unresolved conflicts → invoke(/gybis-req-weed)
   | return(complete = true)
