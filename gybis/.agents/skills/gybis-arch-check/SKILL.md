@@ -6,11 +6,25 @@ disable-model-invocation: false
 ---
 
 λ gybis-arch-check(x).
-  purpose: Validate architecture.md internal integrity, apply deterministic structural repairs, prepare bounded semantic repairs for approval, and produce a diagnostic report
+  purpose: Validate architecture.md internal structure, hierarchy, coherence, policy/enforcement boundaries, and constraints; apply deterministic structural repairs and prepare bounded semantic repair plans
   | input: architecture.md (∃)
-  | output: Severity-tagged findings with recommended next actions and structured delegation result
+  | output: Internal integrity findings, repair and verification summary, and structured delegation result
   | interaction: interactive
   | gate: architecture.md ∃
+
+λ gybis-arch-check_model(x).
+  arch_model ≔ {frontmatter, sections, components, dependencies, constraints, policies, enforcement_mechanisms, decisions}
+  finding ≔ {type, severity ∈ {error, warning, info}, location, rule, message}
+  result ≔ {complete, pass ∈ {PASS, WARNINGS, FAIL}, findings}
+  owned_artifacts ≔ {architecture.md}
+  read_scope ≔ owned_artifacts
+  write_scope ≔ owned_artifacts
+  cross_layer_read ≔ forbidden
+  cross_layer_write ≔ forbidden
+  inside_architecture(path) ≡ canonical_path(path) = architecture.md
+  deterministic(repair) ≔ repair.class ∈ {duplicate_section_headers, duplicate_section_whitespace, section_order_without_content_change}
+  semantic(repair) ≔ ¬deterministic(repair)
+  authorized(repair) ≔ deterministic(repair) ∨ (human_approved(repair) ∧ inside_architecture(repair.target))
 
 λ gybis-arch-check_startup(x).
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
@@ -20,17 +34,16 @@ disable-model-invocation: false
   | verify(owned_architecture_path ∈ descendant_scope(repo_root_canonical) ∧ basename(owned_architecture_path) = "architecture.md") ∨ halt("architecture.md resolves outside owned repository scope")
   | verify(owned_architecture_path ∃) ∨ halt("architecture.md not found")
   | snapshot_at_planning ≔ snapshot({owned_architecture_path}, canonical=true)
-  | exact_resolved_read_scope ≔ resolve_canonical_paths(read_scope, base=repo_root_canonical)
+  | exact_resolved_read_scope ≔ resolve_canonical_paths({"architecture.md"}, base=repo_root_canonical)
   | verify(exact_resolved_read_scope ⊆ descendant_scope(repo_root_canonical)) ∨ halt("Read scope resolves outside repository")
   | read(owned_architecture_path) → arch_content
-  | read(internal/reference/vsm-guide.md) → vsm_reference
   | parse(arch_content) → arch_model ∨ halt("architecture.md parse failed")
   | transition(INIT → STARTUP_CHECKS)
 
 λ gybis-arch-check_mode(m).
-  m ∈ {autonomous, interactive}
-  | default: autonomous
-  | mode_autonomous: deterministic validation and repairs only
+  m ∈ {interactive}
+  | default: interactive
+  | rationale: validation and deterministic repairs are automatic; semantic architecture repairs require human approval
 
 λ gybis-arch-check_delegated_diagnostic(x).
   applies_only_if: repair_mode = disabled ∧ child_write_scope = ∅
@@ -42,10 +55,8 @@ disable-model-invocation: false
   | mode_interactive: approval is required for semantic repairs
 
 λ gybis-arch-check_mode_gate(state, mode).
-  state = INIT ∧ mode ∈ {autonomous, interactive} → transition(INIT → STARTUP_CHECKS)
-  | precondition_holds: mode ∈ {autonomous, interactive}
-  | mode = autonomous → deterministic_only = true ∧ semantic_repair_requests = false
-  | mode = interactive → approval_required = true ∧ human_decision_required_for(semantic_findings)
+  state = INIT ∧ mode = interactive → transition(INIT → STARTUP_CHECKS)
+  | precondition_holds: mode = interactive
 
 λ gybis-arch-check_state_machine(state, action).
   state ∈ {INIT, STARTUP_CHECKS, STRUCTURE_VALIDATION, COHERENCE_VALIDATION, POLICY_ENFORCEMENT_VALIDATION, CONSTRAINT_VALIDATION, APPLYING_DETERMINISTIC_REPAIRS, REPAIR_OFFER, APPLYING_APPROVED_REPAIRS, VERIFYING_REPAIRS, GENERATING_REPORT, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED}
@@ -56,17 +67,15 @@ disable-model-invocation: false
   | transition(COHERENCE_VALIDATION → POLICY_ENFORCEMENT_VALIDATION) only_if(coherence_complete = true)
   | transition(POLICY_ENFORCEMENT_VALIDATION → CONSTRAINT_VALIDATION) only_if(policy_enforcement_checks_complete = true)
   | transition(CONSTRAINT_VALIDATION → APPLYING_DETERMINISTIC_REPAIRS) only_if(constraint_checks_complete = true ∧ deterministic_findings ∃)
-  | transition(CONSTRAINT_VALIDATION → REPAIR_OFFER) only_if(mode = interactive ∧ constraint_checks_complete = true ∧ deterministic_findings = ∅ ∧ semantic_findings ∃ ∧ repair_authorized = false)
-  | transition(CONSTRAINT_VALIDATION → GENERATING_REPORT) only_if(mode = autonomous ∧ constraint_checks_complete = true ∧ semantic_findings ∃ ∧ deterministic_findings = ∅)
+  | transition(CONSTRAINT_VALIDATION → REPAIR_OFFER) only_if(constraint_checks_complete = true ∧ deterministic_findings = ∅ ∧ semantic_findings ∃ ∧ repair_authorized = false)
   | transition(CONSTRAINT_VALIDATION → GENERATING_REPORT) only_if(constraint_checks_complete = true ∧ findings = ∅)
   | transition(APPLYING_DETERMINISTIC_REPAIRS → VERIFYING_REPAIRS) only_if(deterministic_repairs_complete = true)
-  | transition(VERIFYING_REPAIRS → REPAIR_OFFER) only_if(mode = interactive ∧ semantic_findings ∃ ∧ repair_authorized = false)
-  | transition(VERIFYING_REPAIRS → GENERATING_REPORT) only_if(mode = autonomous ∧ semantic_findings ∃ ∧ verification_complete = true)
+  | transition(VERIFYING_REPAIRS → REPAIR_OFFER) only_if(semantic_findings ∃ ∧ repair_authorized = false)
   | transition(REPAIR_OFFER → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(REPAIR_OFFER → APPLYING_APPROVED_REPAIRS) only_if(human_approved = true)
   | transition(APPLYING_APPROVED_REPAIRS → VERIFYING_REPAIRS) only_if(approved_repairs_complete = true)
-  | transition(VERIFYING_REPAIRS → REPAIR_OFFER) only_if(verification_failed = true ∧ remaining_errors ∃ ∧ mode = interactive)
-  | transition(VERIFYING_REPAIRS → GENERATING_REPORT) only_if(verification_complete = true ∨ mode = autonomous ∨ repair_progress = false ∨ repair_passes ≥ max_repair_passes)
+  | transition(VERIFYING_REPAIRS → REPAIR_OFFER) only_if(verification_failed = true ∧ remaining_errors ∃)
+  | transition(VERIFYING_REPAIRS → GENERATING_REPORT) only_if(verification_complete = true ∨ repair_progress = false ∨ repair_passes ≥ max_repair_passes)
   | transition(GENERATING_REPORT → COMPLETE) only_if(report_generated = true)
   | max_repair_passes ≔ 3
 
@@ -142,11 +151,7 @@ disable-model-invocation: false
     - constraints_non_conflicting
     - mandatory_guardrails_not_ambiguous
     - decision_entries_not_placeholder_only
-    - requirement_complement: architecture does not restate requirement behavior; repeated normative behavior is duplication and not complementary architecture
     - engineering_content: architecture may add mechanisms, responsibilities, protocols, resource controls, tooling, structure, and component boundaries
-    - requirement_links: architecture entries link to supporting requirements only when the supporting requirement exists
-    - observable_behavior: engineering choices that change observable behavior require an approved requirements update
-    - vocabulary_boundary: architecture-only terms remain outside vocabulary.md
   | findings ≔ []
   | ∀ check ∈ checks:
     check_pass = false
@@ -169,7 +174,7 @@ disable-model-invocation: false
   | semantic_findings ≔ {finding | finding.class = semantic}
   | ∀ deterministic_finding ∈ deterministic_findings:
       synthesize(exact_repair(deterministic_finding)) → repair
-      ∧ preserve(normative_meaning ∧ requirement_links ∧ vocabulary_boundary)
+      ∧ preserve(VSM_hierarchy ∧ internal_constraint_meaning ∧ component_meaning)
       ∧ apply(repair) only_if(change = deterministic)
   | deterministic_findings ≠ ∅ → repair_passes ≔ repair_passes ⊕ 1
   | deterministic_repairs_complete ≔ deterministic_findings = ∅ ∨ all_applied(deterministic_findings)
@@ -206,7 +211,7 @@ disable-model-invocation: false
       ∧ action.path ∈ resolved_write_scope
       ∧ action.path ∈ approval_scope
       ∧ pre_write.target_snapshot_matches_approved_snapshot(action.path)
-      ∧ preserves(requirement_complement ∧ VSM_hierarchy ∧ vocabulary_boundary)
+      ∧ preserves(VSM_hierarchy ∧ internal_constraint_meaning ∧ component_meaning)
         ? apply(action, path=action.path)
         : preserve_existing_content ∧ record(blocker)
   | repair_passes ≔ repair_passes ⊕ 1
@@ -233,13 +238,35 @@ disable-model-invocation: false
       ? transition(VERIFYING_REPAIRS → GENERATING_REPORT)
       : (repair_progress = false
          ∨ repair_passes ≥ max_repair_passes
-         ∨ mode = autonomous
          ? transition(VERIFYING_REPAIRS → GENERATING_REPORT)
          : (repair_authorized ≔ false
             ∧ approved_actions ≔ ∅
             ∧ approval_record ≔ ∅
             ∧ approval_scope ≔ ∅
             ∧ transition(VERIFYING_REPAIRS → REPAIR_OFFER)))
+
+λ gybis-arch-check_validate(path).
+  path = "architecture.md" ∨ halt("Validation scope is architecture.md")
+  | arch_model ≔ parse(architecture.md)
+  | complete(arch_model) ≡
+    startup_complete(arch_model)
+    ∧ structure_validation(arch_model).complete
+    ∧ coherence_validation(arch_model).complete
+    ∧ policy_validation(arch_model).complete
+    ∧ constraint_validation(arch_model).complete
+  | findings ≔ union(
+      structure_validation(arch_model).findings,
+      coherence_validation(arch_model).findings,
+      policy_validation(arch_model).findings,
+      constraint_validation(arch_model).findings)
+  | errors ≔ {finding ∈ findings | finding.severity = error}
+  | warnings ≔ {finding ∈ findings | finding.severity = warning}
+  | pass(arch_model) ≔
+    ¬complete(arch_model) → FAIL
+    ∨ errors ≠ ∅ → FAIL
+    ∨ warnings ≠ ∅ → WARNINGS
+    ∨ PASS
+  | return({complete: complete(arch_model), pass: pass(arch_model), findings})
 
 λ gybis-arch-check_core_op(findings).
   invoke(gybis-arch-check_repair_policy(findings)) → repair_policy
@@ -248,7 +275,7 @@ disable-model-invocation: false
          ∧ invoke(gybis-arch-check_verify_repairs)
          ∧ invoke(gybis-arch-check_pass_accounting(repair_passes)))
       : true
-  | repair_policy.semantic_findings ∃ ∧ mode = interactive
+  | repair_policy.semantic_findings ∃
       ? invoke(gybis-arch-check_offer_repair(repair_policy.repair_plan))
       : report(semantic_findings_preserved_without_write)
 
@@ -290,10 +317,10 @@ disable-model-invocation: false
   deterministic_repairs: modify(architecture.md) only when mechanical and no observable meaning, requirement behavior, hierarchy, or term identity changes
   | semantic_repairs: prepare bounded plan ∧ require human approval before write
   | owned_artifacts ≔ {"architecture.md"}
-  | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/**/*.allium, tests/, implementation, existing_stage_evidence, internal/reference/}
-  | read_only_source_scope ≔ read_scope \ owned_artifacts
+  | read_scope ≔ {architecture.md}
+  | read_only_source_scope ≔ ∅
   | write_scope ≔ owned_artifacts
-  | downstream_artifacts ≔ {requirements/, vocabulary.md, specs/**/*.allium, tests/, implementation, upstream/}
+  | downstream_artifacts ≔ ∅
   | cross_layer_write ≔ forbidden
   | ¬ modify(downstream_artifacts)
   | ¬ delete(architecture.md)
@@ -306,7 +333,6 @@ disable-model-invocation: false
   | ∧ changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
   | [05–06,14,19] VERIFYING_REPAIRS⇒read_only_diagnostic∧deny(write)∧child_repair_mode=disabled∧child_write_scope=∅∧verification_write→forbidden
   | ∧ failure→clear(approved_actions,approval_record,approval_scope,repair_authorized)→REPAIR_OFFER∧fresh_plan_and_approval
-  | ∧ autonomous_failure→COMPLETE_WITH_HANDOFFS∧COMPLETE⇐PASS; {UNAVAILABLE,MALFORMED}→COMPLETE_WITH_HANDOFFS∨BLOCKED
   | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED} ∧ deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
   | ∧ COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes
   | [11–13,23] canonical_write=resolve_realpath(path,base=repo_root_canonical)∧canonical_write=owned_architecture_path∧canonical_write∈descendant_scope(repo_root_canonical)∧symlink_or_traversal_escape→deny_write
@@ -322,8 +348,7 @@ disable-model-invocation: false
   | invariant: all repairs re-run the owning architecture check
   | invariant: report generated at completion
   | invariant: ∀ written_path: resolve_realpath(written_path, base=repo_root_canonical) = owned_architecture_path
-  | invariant: downstream_findings → pending_or_handoff
-  | invariant: downstream_artifacts ≠ repair_authorization
+  | invariant: downstream_artifacts ∉ read_scope ∧ downstream_artifacts ≠ repair_authorization
 
 λ gybis-arch-check_delegation_result(x).
   terminal_outcomes ≔ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED}
@@ -352,7 +377,6 @@ disable-model-invocation: false
   | print(report) → stdout
   | handoff: {owner_skill: /gybis-arch-refine, artifact: architecture.md, reason: structural_issue, required_operation: modify, blocking: false, approval_required: true}
   | handoff: {owner_skill: /gybis-arch-tend, artifact: architecture.md, reason: intended_architecture_change, required_operation: modify, blocking: false, approval_required: true}
-  | handoff: {owner_skill: exact_downstream_owner, artifact: exact_downstream_path, reason: downstream_divergence, required_operation: modify, blocking: false, approval_required: true}
   | owner_verification ≔ report.status = "PASS" ? PASS : FAIL
   | outcome ≔ owner_verification = PASS ? COMPLETE : COMPLETE_WITH_HANDOFFS
   | return(invoke(gybis-arch-check_delegation_result(report)))

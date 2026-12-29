@@ -116,8 +116,8 @@ disable-model-invocation: false
   action: validate_completeness_of_term_definitions
   | ∀ term ∈ vocabulary_terms:
     - definition ∃ ∧ nonempty → ok ∨ collect({term, "missing_definition", severity: error})
-    - (deprecated_synonyms ∃ ∨ deprecated_synonyms = ∅) → ok ∨ collect({term, "invalid_synonyms_field"})
-    - (related ∃ ∨ related = ∅) → ok ∨ collect({term, "invalid_related_field"})
+    - (deprecated_synonyms ∃ ∨ deprecated_synonyms = ∅) → ok ∨ collect({term, "invalid_synonyms_field", severity: error})
+    - (related ∃ ∨ related = ∅) → ok ∨ collect({term, "invalid_related_field", severity: error})
     - (usage ∃ ∨ usage = ∅) → ok ∨ collect({term, "missing_usage_information", severity: warning})
     - (examples ∃ ∨ examples = ∅) → ok ∨ collect({term, "missing_examples", severity: info})
   | issues ≔ collected_completeness_issues
@@ -142,7 +142,7 @@ disable-model-invocation: false
     - deprecated_synonym_conflicts: ∀ term: (term.canonical ∉ term.deprecated_synonyms)
       | canonical_not_in_deprecated = true ∨ collect({term, "canonical_appears_in_deprecated", severity: error})
   | issues ≔ collected_semantic_issues
-  | return(semantic_ok = true, issues)
+  | return(semantic_ok = ¬(∃ issue ∈ issues | issue.severity = error), issues)
 
 λ gybis-vocab-check_generate_report(syntax_issues, completeness_issues, semantic_issues).
   action: generate_comprehensive_validation_report

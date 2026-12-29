@@ -49,7 +49,7 @@ Confirm that the capability fits the existing architectural boundaries and autho
 - Which existing contracts must remain stable.
 - Which lifecycle, ownership, capacity, result, or API constraints apply.
 
-Change architecture (i.e., `/gybis-arch-tend`) only when the capability changes a durable system boundary. Do not recreate architecture as behavioral specifications. Use `/gybis-arch-check` and `/gybis-arch-weed` when the architecture has drifted or no longer matches the spec.
+Change architecture (i.e., `/gybis-arch-tend`) only when the capability changes a durable system boundary. Do not recreate architecture as behavioral specifications. Use `/gybis-arch-check` for internal architecture integrity and `/gybis-arch-weed` for cross-layer divergence.
 
 ## 5. Write the Smallest Specification
 

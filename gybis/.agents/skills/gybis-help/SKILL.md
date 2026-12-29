@@ -25,7 +25,7 @@ CRITICAL CONSTRAINTS:
 
 | Skill Name | Description |
 |---|---|
-| `/gybis-arch-check` (`/ga-check`) | Validate architecture.md integrity & coherence |
+| `/gybis-arch-check` (`/ga-check`) | Check architecture.md internal structure and coherence |
 | `/gybis-arch-describe` (`/ga-describe`) | Describe arch in stakeholder prose |
 | `/gybis-arch-distill` (`/ga-distill`) | Create initial arch from specs |
 | `/gybis-arch-explain` (`/ga-explain`) | Explain arch in dev prose |
@@ -51,7 +51,7 @@ CRITICAL CONSTRAINTS:
 | `/gybis-req-refine` (`/gr-refine`) | Refine requirements structure & clarity; explicit interactive or safe-only autonomous mode |
 | `/gybis-req-tend` (`/gr-tend`) | Update requirements with impact analysis |
 | `/gybis-req-weed` (`/gr-weed`) | Resolve divergence between requirements and downstream |
-| `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`) | Validate and repair spec syntax |
+| `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`) | Validate selected Allium specs with external verification |
 | `/gybis-spec-describe` (`/gs-describe {concern\|domain\|all}`) | Describe specs in stakeholder prose |
 | `/gybis-spec-distill` (`/gs-distill`) | Create initial specs from code/tests |
 | `/gybis-spec-explain` (`/gs-explain {concern\|domain\|all}`) | Explain specs in dev prose |

@@ -6,7 +6,7 @@ disable-model-invocation: false
 ---
 
 λ gybis-spec-check(x).
-  purpose: Validate specs/**/*.allium and repair errors until valid
+  purpose: Validate selected specs/**/*.allium internally and repair Allium-oracle findings until valid
   | input: specs/**/*.allium files exist | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
   | output: Validation and repair report with structured delegation result
   | interaction: autonomous
@@ -14,9 +14,19 @@ disable-model-invocation: false
   | constraint: writing_check_exception ∧ verifier_grounded(gybis-allium-gate)
   | rationale: sole writing check in the check family; repair is justified only by the external allium CLI verdict, not model judgement
 
+λ gybis-spec-check_model(x).
+  spec_model ≔ {scope_files, entities, relationships, transitions, invariants, contracts, config, surfaces}
+  finding ≔ {type, severity ∈ {error, warning, info}, location, rule, message}
+  result ≔ {complete, pass ∈ {PASS, WARNINGS, FAIL}, findings}
+  owned_artifacts ≔ selected_scope_files
+  read_scope ≔ owned_artifacts ∪ internal/reference/allium/**
+  write_scope ≔ owned_artifacts
+  cross_layer_read ≔ forbidden
+  cross_layer_write ≔ forbidden
+
 λ gybis-spec-check_authority(x).
-  scope ≔ {owned: selected_scope_files, read: selected_scope_files ∪ internal/reference/allium/** ∪ diagnostic_source_artifacts,
-    source: {requirements/, vocabulary.md, architecture.md, implementation, tests, upstream/}, target: selected_scope_files,
+  scope ≔ {owned: selected_scope_files, read: selected_scope_files ∪ internal/reference/allium/**,
+    source: ∅, target: selected_scope_files,
     create: ∅, modify: selected_deterministic_repair_files, delete: ∅, rename: ∅, generated: declared_command_output, delivery: ∅}
   | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | write_scope ≔ scope.modify
   | source_scope ≔ scope.source | target_scope ≔ scope.target | canonical_write_scope ≔ canonical(write_scope)
@@ -88,7 +98,7 @@ disable-model-invocation: false
 
 λ gybis-spec-check_delegated_diagnostic(x).
   applies_only_if: repair_mode = disabled ∧ child_write_scope = ∅
-  | run the complete Allium checks and derivation analysis without normalization writes, fixes, or repair offers
+  | run the complete Allium checks and set analysis without normalization writes, fixes, or repair offers
   | deny every write regardless of state or repair classification
   | return the delegation result from the actual final diagnostic evidence with changes_applied = []
   | incomplete or unavailable checks → valid ≔ unknown ∧ report diagnostics
@@ -216,23 +226,18 @@ disable-model-invocation: false
   invoke(internal/gybis-allium-check(scope_files)) → result_check ≔ result
   | invoke(internal/gybis-allium-analyse(scope_root)) → result_analyse ≔ result
   | invoke(internal/gybis-allium-gate(scope_root)) → result_gate ≔ result
-  | invoke(gybis-spec-check_source_derivation(parse_specs(scope_files))) → derivation_result ≔ result
-  | derivation_result.errors = 0
-  | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true ∧ derivation_result.errors = 0
+  | result_check = zero_errors ∧ result_analyse = zero_issues ∧ result_gate = true
     → return(verification = true)
   | ¬(result_check ∧ result_analyse ∧ result_gate)
     → return(verification = false ∧ owner_verification ≔ classify_verification_result(result_check, result_analyse, result_gate))
 
-λ gybis-spec-check_source_derivation(spec_model).
-  source_derivation_findings ≔ []
-  ∀ spec_entry ∈ spec_model:
-    entry.trace ∈ {requirements, vocabulary, architecture}
-      ∨ append(source_derivation_findings, {type: "source_derivation", severity: warning, message: "Specification obligation lacks a requirements/vocabulary/architecture source"})
-  | if(requirements/ ∃): every binding requirement with architecture-distinct effect or specification relevance must have resolvable spec evidence or an explicit no_change_needed reason
-  | if(vocabulary.md ∃): every canonical term must map unambiguously to lower-layer representation
-  | if(architecture.md ∃): every enforceable architecture constraint relevant to the spec must be represented or explicitly marked no-change-needed
-  | obligation coverage: Allium-generated obligations → test obligations ∋ 1:1 coverage
-  | findings ≔ source_derivation_findings
+λ gybis-spec-check_internal_completeness(spec_model).
+  spec_model ≔ parse_specs(selected_scope_files)
+  | findings ≔ ∅
+  | ∀ spec_entry ∈ spec_model:
+    structurally_complete(spec_entry)
+      ∨ append(findings, {type: "internal_completeness", severity: warning, location: spec_entry.location,
+          rule: "internal_spec_completeness", message: "Specification entry is structurally incomplete"})
   | errors ≔ count(findings where severity = error)
   | return({status: errors = 0 ? "PASS" : "FAIL", errors, findings})
 
@@ -264,8 +269,34 @@ disable-model-invocation: false
   | remaining ≔ card(issues_remaining)
   | report("Pass " ⊕ pass_num ⊕ ": discovered=" ⊕ discovered ⊕ " resolved=" ⊕ resolved ⊕ " remaining=" ⊕ remaining)
 
+λ gybis-spec-check_validate(scope).
+  scope_files ≔ resolve_canonical_exact_files(scope)
+  complete(spec_model) ≡
+    scope_files ≠ ∅
+    ∧ per_file_diagnostics(scope_files).complete
+    ∧ set_analysis(scope_root(scope_files)).complete
+    ∧ internal_completeness(parse_specs(scope_files)).complete
+  findings ≔ union(
+    per_file_diagnostics(scope_files).findings,
+    set_analysis(scope_root(scope_files)).findings,
+    internal_completeness(parse_specs(scope_files)).findings)
+  errors ≔ {finding ∈ findings | finding.severity = error}
+  warnings ≔ {finding ∈ findings | finding.severity = warning}
+  pass(spec_model) ≔
+    ¬complete(spec_model) → FAIL
+    ∨ errors ≠ ∅ → FAIL
+    ∨ gybis-allium-gate(scope_root(scope_files)) ≠ true → FAIL
+    ∨ warnings ≠ ∅ → WARNINGS
+    ∨ PASS
+  | return({complete: complete(spec_model), pass: pass(spec_model), findings})
+
 λ gybis-spec-check_boundaries().
-  ¬ modify(architecture.md ∨ implementation ∨ upstream/) ∧ ¬ delete(specs/)
+  read_scope ≔ selected_scope_files ∪ internal/reference/allium/**
+  | cross_layer_read ≔ forbidden
+  | cross_layer_write ≔ forbidden
+  | ¬ read(requirements/ ∨ vocabulary.md ∨ architecture.md ∨ implementation ∨ tests/ ∨ upstream/)
+  | ¬ modify(requirements/ ∨ vocabulary.md ∨ architecture.md ∨ implementation ∨ tests/ ∨ upstream/)
+  | ¬ delete(specs/)
 
 λ gybis-spec-check_regression_contract(x).
   invariant: specs/ ∃ throughout ∧ scope_files ⊆ specs/**/*.allium ∧ all_modifications ⊆ selected_scope_files ∧ no_specs_deleted
@@ -279,10 +310,10 @@ disable-model-invocation: false
   | outcome ≔ outcome if outcome ∈ terminal_outcomes; otherwise state if state ∈ terminal_outcomes; otherwise BLOCKED
   | actual_written_paths ≔ paths_written_in_this_invocation
   | actual_handoffs ≔ all_handoffs_emitted_or_recorded_in_this_invocation, including delivery handoffs, in the declared handoff structure
-  | final_evidence ≔ latest_check_analyse_gate_and_derivation_results_after_all_applied_writes
+  | final_evidence ≔ latest_check_analyse_gate_results_after_all_applied_writes
   | valid ≔ final_evidence ∃ ∧ final_evidence.check = zero_errors
       ∧ final_evidence.analyse = zero_issues ∧ final_evidence.gate = true
-      ∧ final_evidence.derivation.errors = 0 ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
+      ∧ outcome ∉ {APPROVAL_DECLINED, BLOCKED, HALTED}
   | confirmed_error ∨ failed_verification → valid ≔ false
   | missing_or_unavailable(final_evidence) → valid ≔ unknown
   | decline ∨ cancellation → valid ≔ unknown ∧ outcome ≔ APPROVAL_DECLINED
