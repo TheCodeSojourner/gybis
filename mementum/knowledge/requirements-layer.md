@@ -47,7 +47,7 @@ Reverse (brownfield): `spec-distill` → `arch-distill` → `vocab-distill` → 
 | Command        | Role                                                                                                                  |
 | -------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `gr-elicit`    | Grilling-protocol interview → REQ transcription; decided-vs-researched attribution                                    |
-| `gr-check`     | Diagnose integrity and per-ready-stage REQ accounting; optionally repair after one scoped plan approval               |
+| `gr-check`     | Diagnose internal requirements consistency and completeness; optionally repair after one scoped plan approval           |
 | `gr-distill`   | Brownfield bridge: REQ clauses from vocab/arch/specs/code + new term candidates → vocab-tend                          |
 | `gr-propagate` | Annotate specs/tests with REQ designators; strict test-pass convergence; arch delta report; vocab candidates          |
 | `gr-tend`      | Layer-local changes with impact analysis + human approval                                                             |
@@ -58,7 +58,7 @@ Reverse (brownfield): `spec-distill` → `arch-distill` → `vocab-distill` → 
 
 ## Boundaries (inherited gybis rules)
 
-- `check` skills apply deterministic repairs automatically and prepare bounded semantic repairs for approval. `req-check` applies deterministic repairs automatically and runs semantic repairs only within one approved repair plan. `spec-check` repairs only under the external Allium verifier. `arch-check` and `vocab-check` keep repairs within their own artifacts, with semantic repairs approved before application.
+- `check` skills apply deterministic repairs automatically and prepare bounded semantic repairs for approval. `req-check` validates only the internal consistency and completeness of `requirements/`; it applies deterministic repairs automatically and runs semantic repairs only within one approved repair plan. It does not inspect vocabulary or downstream stages. `spec-check` repairs only under the external Allium verifier. `arch-check` and `vocab-check` keep repairs within their own artifacts, with semantic repairs approved before application.
 - `req-propagate` may bootstrap `vocabulary.md` when absent and append candidate terms; vocabulary skills own it after bootstrap.
 - Stage readiness is developer-owned. A binding REQ can lead downstream stages; a stage is ready when its artifact exists and its owner check reports no errors. Otherwise report `pending_stage`, not uncovered.
 - At each ready stage, every binding REQ is accounted for as `represented` with evidence, `no_change_needed` with a reason, or uncovered. No persistent ledger is created.

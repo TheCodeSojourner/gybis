@@ -42,7 +42,7 @@ CRITICAL CONSTRAINTS:
 | `/gybis-memory-store {insight}` (`/gm-store {insight}`) | Store insight |
 | `/gybis-memory-synthesize` (`/gm-synthesize`) | Synthesize knowledge |
 | `/gybis-refine` | Refine req, vocab, arch, and specs structurally, preserving meaning |
-| `/gybis-req-check` (`/gr-check`) | Check requirements and stage coverage; optional repair after plan approval |
+| `/gybis-req-check` (`/gr-check`) | Check internal requirements consistency and completeness; optional repair after plan approval |
 | `/gybis-req-describe` (`/gr-describe`) | Describe requirements in stakeholder prose |
 | `/gybis-req-distill` (`/gr-distill`) | Create initial requirements from vocab/arch/specs/code |
 | `/gybis-req-elicit` (`/gr-elicit`) | Elicit requirements via grilling interview rounds |

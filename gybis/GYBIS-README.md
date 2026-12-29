@@ -327,7 +327,7 @@ Requirements are the top layer of the stack and the durable record of stakeholde
 - **Constraint hierarchy:** Requirements constrain vocabulary, vocabulary constrains architecture, architecture constrains specifications, specifications constrain tests, and tests constrain code.
 - **Durability:** Requirements are the most durable layer. They are elicited from stakeholders with `/gybis-req-elicit` and amended with `/gybis-req-tend` before any downstream layer changes.
 - **Binding requirements:** Every requirement recorded in `requirements/` is binding. Do not infer deferral from missing or incomplete downstream artifacts. Implementation timing and stage activation are separate from requirement status.
-- **Stage accounting:** `/gybis-req-check` reports every requirement at each downstream stage as `represented` with evidence, `no_change_needed` with a reason, `pending_stage` while the stage is absent or invalid, or `uncovered` when a ready stage lacks a distinct effect. Vocabulary and requirements track together.
+- **Internal requirements validation:** `/gybis-req-check` validates designators, module ordering, clause structure, internal references, and traceability within `requirements/`. It does not inspect vocabulary or downstream stages.
 
 ### Vocabulary Layer
 
@@ -427,7 +427,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-memory-store {insight}` (`/gm-store {insight}`)          | Store insight, or prompt for one                          |
 | `/gybis-memory-synthesize` (`/gm-synthesize`)                    | Synthesize knowledge                                      |
 | `/gybis-refine`                                                      | Refine req, vocab, arch, and specs structurally, preserving meaning |
-| `/gybis-req-check` (`/gr-check`)                                 | Check requirements; optionally repair after plan approval |
+| `/gybis-req-check` (`/gr-check`)                                 | Check internal requirements consistency and completeness; optionally repair after plan approval |
 | `/gybis-req-describe` (`/gr-describe`)                           | Describe requirements in stakeholder prose or markdown    |
 | `/gybis-req-distill` (`/gr-distill`)                             | Create initial requirements from vocab/arch/specs/code    |
 | `/gybis-req-elicit` (`/gr-elicit`)                               | Elicit requirements via grilling interview rounds         |

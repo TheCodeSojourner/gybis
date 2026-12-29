@@ -12,9 +12,22 @@ disable-model-invocation: true
   | interaction: interactive
   | gate: requirements/ ∃ ∧ index ∃
 
+λ gybis-req-check_model(x).
+  req_model ≔ {index, modules, clauses, references, footers}
+  finding ≔ {type, severity ∈ {error, warning, info}, location, rule, message}
+  result ≔ {complete, pass ∈ {PASS, WARNINGS, FAIL}, findings}
+  clause_id(clause) ≔ REQ-<DOMAIN>-NNN
+  binding(clause) ≔ clause in req_model ∧ ¬explicitly_deferred(clause)
+  inside_requirements(path) ≡ canonical_path(path) ⊆ requirements/
+  engineering_only(clause) ≡ implementation_mechanism(clause) ∨ resource_control(clause) ∨ tooling_choice(clause) ∨ component_boundary(clause)
+  observable_change(clause) ≡ demonstrably_changes_observable_stakeholder_behavior(clause)
+  deterministic(repair) ≔ repair.class ∈ {formatting, duplicate_whitespace, derived_footer_regeneration, mechanically_reversible_representation}
+  semantic(repair) ≔ ¬deterministic(repair)
+  authorized(repair) ≔ deterministic(repair) ∨ (human_approved(repair) ∧ inside_requirements(repair.target))
+
 λ gybis-req-check_ownership_hardening(x).
-  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation, existing_stage_evidence} | write_scope ≔ owned_artifacts
-  | downstream_artifacts ≔ read_scope ∖ owned_artifacts | cross_layer_write ≔ forbidden | approval_scope ≔ resolved_requirements_write_scope
+  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/} | write_scope ≔ owned_artifacts
+  | downstream_artifacts ≔ ∅ | cross_layer_write ≔ forbidden | approval_scope ≔ resolved_requirements_write_scope
   | create_scope ≔ ∅ | modify_scope ≔ resolved_requirements_write_scope | delete_scope ≔ ∅ | rename_scope ≔ ∅
   | source_scope ≔ read_scope ∖ write_scope | source_write_scope ≔ ∅
   | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
@@ -53,14 +66,13 @@ disable-model-invocation: true
   | precondition_holds: mode = interactive
 
 λ gybis-req-check_state_machine(state, action).
-  state ∈ {INIT, STARTUP_CHECKS, DESIGNATOR_VALIDATION, ORDERING_VALIDATION, CLAUSE_VALIDATION, COVERAGE_VALIDATION, TRACEABILITY_VALIDATION, GENERATING_REPORT, APPLYING_DETERMINISTIC_REPAIRS, REPAIR_OFFER, REPAIR_PLANNING, APPLYING_REPAIRS, VERIFYING_REPAIRS, COMPLETE, APPROVAL_DECLINED}
+  state ∈ {INIT, STARTUP_CHECKS, DESIGNATOR_VALIDATION, ORDERING_VALIDATION, CLAUSE_VALIDATION, TRACEABILITY_VALIDATION, GENERATING_REPORT, APPLYING_DETERMINISTIC_REPAIRS, REPAIR_OFFER, REPAIR_PLANNING, APPLYING_REPAIRS, VERIFYING_REPAIRS, COMPLETE, APPROVAL_DECLINED}
   | INIT: repair_passes ≔ 0 ∧ repair_authorized ≔ false ∧ repair_progress ≔ true ∧ applied_actions ≔ ∅
   | transition(INIT → STARTUP_CHECKS) only_if(startup = true)
   | transition(STARTUP_CHECKS → DESIGNATOR_VALIDATION) only_if(startup_checks = true)
   | transition(DESIGNATOR_VALIDATION → ORDERING_VALIDATION) only_if(designator_checks_complete = true)
   | transition(ORDERING_VALIDATION → CLAUSE_VALIDATION) only_if(ordering_checks_complete = true)
-  | transition(CLAUSE_VALIDATION → COVERAGE_VALIDATION) only_if(clause_checks_complete = true)
-  | transition(COVERAGE_VALIDATION → TRACEABILITY_VALIDATION) only_if(coverage_checks_complete = true)
+  | transition(CLAUSE_VALIDATION → TRACEABILITY_VALIDATION) only_if(clause_checks_complete = true)
   | transition(TRACEABILITY_VALIDATION → GENERATING_REPORT) only_if(traceability_checks_complete = true)
   | transition(GENERATING_REPORT → APPLYING_DETERMINISTIC_REPAIRS) only_if(report_generated = true ∧ deterministic_findings ∃)
   | transition(APPLYING_DETERMINISTIC_REPAIRS → VERIFYING_REPAIRS) only_if(deterministic_repairs_complete = true)
@@ -105,7 +117,7 @@ disable-model-invocation: true
   | create(path) ∨ delete(path) ∨ rename(path) → deny
   | repair_plan.paths ⊆ requirements/
   | semantic_repair: approval_scope = exact_resolved_paths
-  | rationale: check repairs are requirements-only; downstream findings are owner handoffs
+  | rationale: check repairs are requirements-only; downstream artifacts are out of scope
 
 λ gybis-req-check_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
@@ -113,141 +125,111 @@ disable-model-invocation: true
 λ gybis-req-check_designator_validation(req_model).
   action: validate_designator_uniqueness_and_format
   | checks:
-    - ∀ clause: designator matches REQ-<DOMAIN>-NNN
-    - designators globally unique across all modules — exception: a collision declared in requirements-index.md as a known-collision (designator + governing modules listed) = warning pending /gybis-req-tend resolution; undeclared collision = error
-    - domain prefixes ⊆ closed_set declared in requirements-index.md
-    - numbering within domain monotone under the ordering declared by requirements-index.md (gaps reported as info)
-    - explicit project ordering requirements override the generic monotonicity heuristic; when both cannot hold, preserve the project requirement and report a checker-policy mismatch as info rather than renumbering clauses
-  | findings ≔ []
-  | ∀ check_pass = false: collect({type: "designator", severity: error, location, message}) → findings
+    - ∀ clause ∈ req_model.clauses:
+      matches(clause_id(clause), REQ-<DOMAIN>-NNN) ∨ finding(error, clause.location, malformed_designator)
+      ∧ clause_id(clause) unique_in(req_model) ∨ declared_known_collision(clause, req_model.index)
+      → declared_known_collision(clause, req_model.index)
+        ? finding(warning, clause.location, known_collision_pending_tend)
+        : finding(error, clause.location, undeclared_designator_collision)
+    - ∀ clause ∈ req_model.clauses:
+      domain(clause_id(clause)) ∈ req_model.index.domain_prefixes
+      ∨ finding(error, clause.location, undeclared_domain_prefix)
+    - ∀ domain ∈ req_model.index.domain_prefixes:
+      monotone(numbering(domain, req_model), req_model.index.ordering)
+      ∨ finding(info, domain.location, numbering_gap_or_policy_mismatch)
+    - project_requirement(req_model.index, domain_order) ≠ none
+      → project_requirement(req_model.index, domain_order) ≻ generic_monotonicity
+      ∧ preserve(existing_identity(req_model) ∧ numbering(req_model))
+    - numbering_change(finding) → explicit_project_convention(finding) ∧ resolvable_references(finding)
+      ∨ preserve(existing_identity(finding.subject))
+  | findings ≔ collected_designator_findings
   | return(designator_checks_complete = true ∧ findings)
 
 λ gybis-req-check_ordering_validation(req_model).
   action: validate_module_dependency_ordering
   | checks:
-    - module order matches requirements-index.md declared order
-    - ∀ cross_module_reference: target_REQ ∈ req_model ∨ collect({type: ordering, severity: error, reason: missing_target})
-    - ∀ cross_module_reference where target_REQ ∈ req_model:
-      classify(reference, using requirements-index.md conventions ∧ clause context)
-    - reference_classification ∈ {definition_or_boundary, implementation_dependency, classification_uncertain}
-    - definition_or_boundary_reference → report(info) ∧ ¬create(implementation_dependency_edge)
-    - implementation_dependency(source, target) only_if(evidence(source_feature_requires(target_behavior_to_exist_first)))
-      ∧ record({source_module, source_REQ, target_module, target_REQ, dependency_reason})
-      ∧ ¬infer(from(module_number ∨ behavioral_wording_alone))
-    - classification_uncertain → report(info ∧ evidence_needed) ∧ ¬infer(implementation_dependency ∨ ordering_error)
-    - module_order_is_general_progression ∧ ¬index_declares_strict_dependency_order
-      → forward_implementation_dependency ≠ ordering_error
-      ∧ report(info ∧ implementation_prerequisite_order)
-    - dependency_graph: missing_target ∨ cycle → error
-    - explicit_strict_module_order ∧ implementation_dependency_violates_order → error
-    - ∀ module: {purpose, scope, governed REQs} sections nonempty
-    - index links resolve to existing files (broken link = error)
+    - declared_order ≔ req_model.index.module_order
+    - physical_modules ≔ glob(requirements/requirements-*.md)
+    - ∀ module ∈ physical_modules: module ∈ declared_order ∧ listed_once(module, declared_order) ∨ finding(error, module, module_not_listed_or_duplicate)
+    - ∀ module ∈ declared_order: module ∈ physical_modules ∨ finding(error, module, listed_module_missing)
+    - ∀ clause ∈ req_model.clauses: governed_by(clause, req_model.modules) ∨ finding(error, clause.location, orphan_clause)
+    - physical_order = declared_order ∨ finding(error, index, module_order_mismatch)
+    - ∀ ref ∈ req_model.references:
+      target(ref) ∈ req_model.clauses ∨ finding(error, ref.location, missing_target)
+      ∧ target(ref) ∈ req_model.clauses
+      → classify(ref) ∈ {definition_or_boundary, implementation_dependency, classification_uncertain}
+    - classify(ref) = definition_or_boundary → finding(info, ref.location, no_dependency_edge)
+    - classify(ref) = implementation_dependency → evidence(source_feature_requires(target_behavior)) ∧ record(ref.source_module, ref.source_req, ref.target_module, ref.target_req, ref.dependency_reason)
+      ∨ finding(error, ref.location, unsupported_dependency)
+    - classify(ref) = classification_uncertain → finding(info, ref.location, evidence_needed) ∧ ¬infer_dependency(ref)
+    - module_order_is_general_progression ∧ ¬index_declares_strict_dependency_order ∧ classify(ref) = implementation_dependency
+      → finding(info, ref.location, implementation_prerequisite_order) ∧ ¬finding(error, ref.location, ordering_error)
+    - dependency_graph(req_model) contains cycle ∨ finding(error, index, dependency_cycle)
+    - index_declares_strict_dependency_order ∧ implementation_dependency_violates_declared_order(req_model) → finding(error, index, explicit_module_order_conflict)
+    - ∀ module ∈ req_model.modules: {purpose, scope, governed REQs} sections complete ∨ finding(error, module.location, incomplete_module)
+    - ∀ link ∈ req_model.index.links: resolves(link) ∨ finding(error, link.location, broken_index_link)
   | findings ≔ collected_ordering_findings
   | return(ordering_checks_complete = true ∧ findings)
 
 λ gybis-req-check_clause_validation(req_model).
   action: validate_clause_wellformedness
   | checks:
-    - ∀ clause: lambda form `λ REQ-...-NNN(x).` present
-    - ∀ clause: normative operator present (∀/¬/∧ preferred/∃ permitted) — rationale: lines excluded from this check
-    - atomicity: one assertion per designator (compound clause = warning) — granularity-aware: compound clause whose footer declares `compound_by_design: true` and whose conjuncts all serve one operator's contract = info; compound clause mixing unrelated assertions = warning regardless of granularity
-    - quantifiers bound (∀ has domain; ¬ has scope)
-    - compound_by_design: marker must appear in the clause footer ∧ be declared by human approval via /gybis-req-tend (¬silent lint suppression)
-    - rationale: lines are non-normative and optional — ¬error(absence); a rationale: line containing normative operators (∀/¬/∃) as obligations = error (rationale must record intent, not impose constraints)
-    - vocabulary: if vocabulary.md ∃, every user-facing term in the requirement must match a canonical vocabulary term exactly; synonym, spelling, acronym, or representation drift = error
-    - engineering concern: implementation mechanism, resource control, tooling choice, or component boundary = architecture concern unless the requirement demonstrably changes observable stakeholder behavior
-    - observable engineering choice: if an engineering choice changes observable behavior, route to /gybis-req-tend for explicit requirement approval
-  | findings ≔ collected_clause_findings (atomicity = warning ∨ info; malformed lambda = error)
+    - ∀ clause ∈ req_model.clauses:
+      matches(clause, λ REQ-<DOMAIN>-NNN(x).) ∨ finding(error, clause.location, malformed_lambda)
+      ∧ has_normative_operator(clause) ∨ finding(error, clause.location, missing_normative_operator)
+      ∧ bound_quantifiers(clause) ∨ finding(error, clause.location, unbound_quantifier)
+      ∧ atomic(clause) ∨ compound_by_design(clause) ∨ finding(warning, clause.location, compound_clause)
+      ∧ compound_by_design(clause) → marker_in_footer(clause) ∧ approved_by(clause, /gybis-req-tend) ∨ finding(error, clause.location, unapproved_compound_marker)
+    - ∀ rationale ∈ req_model.rationales:
+      ¬asserts_obligation(rationale) ∨ finding(error, rationale.location, normative_rationale)
+    - ∀ clause ∈ req_model.clauses:
+      binding(clause) ∧ engineering_only(clause) ∧ ¬observable_change(clause) → finding(error, clause.location, engineering_mechanism_outside_architecture)
+      ∧ engineering_only(clause) ∧ observable_change(clause) → finding(info, clause.location, approved_requirement_change_needed) ∧ preserve(clause)
+  | findings ≔ collected_clause_findings
   | return(clause_checks_complete = true ∧ findings)
-
-λ gybis-req-check_normalize_stage_result(stage, artifact_present, owner_result).
-  | errors ≔
-    stage = vocabulary ? owner_result.errors
-    : stage = architecture ? owner_result.errors
-    : stage = specs ? (owner_result = true ? 0 : 1)
-    : stage = tests_and_implementation ? (owner_result = true ∨ owner_result.test_suite_passes = true ∨ owner_result.passed = true ? 0 : 1)
-    : 1
-  | valid ≔ artifact_present ∧ errors = 0
-  | return({artifact_present, valid, errors})
-
-λ gybis-req-check_capture_stage_check(stage, validator).
-  | invoke(validator, repair_mode = disabled, child_write_scope = ∅) → raw_result
-  | validator_accepts_read_only_mode = true ∨ halt("Read-only owner verification unavailable")
-  | if(validator_halts ∨ validator_returns_malformed_result): raw_result ≔ {status: "FAIL", errors: 1, diagnostic: validation_failure}
-  | return(raw_result)
-
-λ gybis-req-check_assess_stage_readiness(downstream).
-  action: run_read_only_owner_checks_and_normalize_results
-  | stage_results ≔ {vocabulary: {artifact_present: false, valid: false, errors: unknown}, architecture: {artifact_present: false, valid: false, errors: unknown}, specs: {artifact_present: false, valid: false, errors: unknown}, tests_and_implementation: {artifact_present: false, valid: false, errors: unknown}}
-  | vocabulary.md ∃ → invoke(gybis-req-check_capture_stage_check(vocabulary, /gybis-vocab-check)) → raw_vocab_result
-    | stage_results.vocabulary ≔ invoke(gybis-req-check_normalize_stage_result(vocabulary, true, raw_vocab_result))
-  | architecture.md ∃ → invoke(gybis-req-check_capture_stage_check(architecture, /gybis-arch-check)) → raw_arch_result
-    | stage_results.architecture ≔ invoke(gybis-req-check_normalize_stage_result(architecture, true, raw_arch_result))
-  | specs/**/*.allium ∃ → invoke(internal/gybis-allium-gate(specs/)) → raw_specs_result
-    | stage_results.specs ≔ invoke(gybis-req-check_normalize_stage_result(specs, true, raw_specs_result))
-  | test_paths ∃ ∧ downstream.test_validation_evidence ∃ → stage_results.tests_and_implementation ≔ invoke(gybis-req-check_normalize_stage_result(tests_and_implementation, true, downstream.test_validation_evidence))
-  | test_paths ∃ ∧ downstream.test_validation_evidence ¬∃ → stage_results.tests_and_implementation ≔ {artifact_present: true, valid: false, errors: unknown}
-  | return(stage_results)
-
-λ gybis-req-check_coverage_validation(req_model, downstream).
-  action: validate_requirement_coverage_status
-  | stage_results ≔ invoke(gybis-req-check_assess_stage_readiness(downstream))
-  | binding_REQs ≔ all REQ clauses
-  | downstream_stages ≔ {vocabulary, architecture, specs, tests_and_implementation}
-  | stage_ready(stage) ≡ stage_results[stage].artifact_present = true ∧ stage_results[stage].valid = true
-  | ∀ REQ ∈ binding_REQs, stage ∈ downstream_stages:
-    ¬stage_ready(stage) → (disposition(REQ, stage) ≔ pending_stage ∧ collect({type: "pending_stage", REQ, stage, severity: info}))
-  | ∀ REQ ∈ binding_REQs, stage ∈ downstream_stages where stage_ready(stage):
-    evidence(stage, REQ) ∃ → disposition(REQ, stage) ≔ represented
-    | no_distinct_layer_effect(stage, REQ) → disposition(REQ, stage) ≔ no_change_needed ∧ require(reason)
-    | otherwise → collect({type: "uncovered_REQ", REQ, stage, severity: warning})
-  | return(coverage_checks_complete = true ∧ findings)
 
 λ gybis-req-check_traceability_validation(req_model).
   action: validate_traceability_footer_integrity
   | checks:
-    - ∀ module: governed_REQs footer matches clauses actually present
-    - footer_derivation: governed_REQs footers MUST be derivable from clauses present — a footer that requires hand-maintenance to be correct = warning (regenerate from clauses)
-    - ∀ module: downstream_artifact references are resolvable or reported as pending_stage
-    - ∀ clause with attribution: source ∈ {stakeholder_decided, AI_researched_fact}
-    - ∀ clause with rationale: {rationale_source: origin_artifact | AI_inferred} declared when rationale present ∧ AI_inferred rationale in stakeholder_decided clause = warning (requires human approval via /gybis-req-tend)
+    - ∀ module ∈ req_model.modules:
+      footer(module.governed_REQs) = clauses_present(module) ∨ finding(warning, module.location, governed_footer_not_derived)
+      ∧ derivable(module.governed_REQs, clauses_present(module)) ∨ finding(warning, module.location, hand_maintained_footer)
+    - ∀ clause ∈ req_model.clauses ∧ clause.attribution ∃:
+      clause.attribution.source ∈ {stakeholder_decided, AI_researched_fact} ∨ finding(error, clause.location, invalid_attribution_source)
+    - ∀ clause ∈ req_model.clauses ∧ rationale(clause) ∃:
+      rationale_source(clause) ∈ {origin_artifact, AI_inferred} ∨ finding(error, clause.location, missing_rationale_source)
+      ∧ (rationale_source(clause) = AI_inferred ∧ clause.attribution.source = stakeholder_decided)
+      → finding(warning, clause.location, inferred_rationale_requires_tend_approval)
   | findings ≔ collected_traceability_findings
   | return(traceability_checks_complete = true ∧ findings)
 
 λ gybis-req-check_recommend_action(finding).
   finding.type ∈ {designator, ordering} → repair_owner ≔ /gybis-req-refine
   | finding.type = clause → repair_owner ≔ /gybis-req-refine
-  | finding.type = uncovered_REQ ∧ finding.stage ∈ {specs, tests_and_implementation} → repair_owner ≔ handoff(/gybis-req-propagate)
-  | finding.type = uncovered_REQ ∧ finding.stage = vocabulary → repair_owner ≔ handoff(/gybis-req-propagate ∨ /gybis-vocab-tend)
-  | finding.type = uncovered_REQ ∧ finding.stage = architecture ∧ architecture.md ¬∃ → repair_owner ≔ handoff(/gybis-vocab-propagate)
-  | finding.type = uncovered_REQ ∧ finding.stage = architecture ∧ architecture.md ∃ → repair_owner ≔ handoff(/gybis-arch-tend)
   | finding.type = traceability → repair_owner ≔ /gybis-req-tend
   | recommendation ≔ summarize_safe_action(finding, repair_policy)
   | return({repair_owner, recommendation})
 
 λ gybis-req-check_repair_policy(findings).
   action: build_conservative_repair_plan
-  | deterministic_repair_classes ≔ {formatting, duplicate_whitespace, derived_footer_regeneration, mechanically_reversible_representation}
-  | deterministic_findings ≔ findings whose repair_class ∈ deterministic_repair_classes
-  | repair_not_in_declared_classes → semantic_or_ambiguous
-  | semantic_or_ambiguous → approval_or_handoff
-  | semantic_findings ≔ findings where repair may change atomicity, designator identity, clause meaning, dependencies, attribution, or requirement disposition
-  | deterministic_actions ≔ exact_actions_for(deterministic_findings)
-  | apply(deterministic_findings) automatically in state APPLYING_DETERMINISTIC_REPAIRS
-  | after successful deterministic apply: applied_actions ≔ applied_actions ∪ deterministic_actions
-  | prepare(semantic_findings) as bounded repair_plan ∧ request(human approval)
-  | authority: explicit project requirements and requirements-index.md > generic checker heuristics
-  | designators: preserve existing identities; renumber only when an explicit project convention requires it and all affected in-repository references can be updated
-  | clauses: split only clearly independent assertions; retain a cohesive single-contract clause and add compound_by_design only when the contract is unambiguous
-  | rationale: retain AI-inferred rationale only when supported by source evidence; otherwise remove the non-normative rationale line, never its requirement
-  | dependencies: do not reorder or renumber solely because a valid implementation dependency points to a later module; preserve explicit index policy, report real cycles or explicit-order conflicts, and retain evidence for each dependency edge
-  | coverage: account for all requirements at ready stages and report not-ready stages as pending_stage
-  | if(stage_not_ready): exclude that stage from repair_plan ∧ report(pending_stage)
-  | human_questions: do not ask users to resolve identifier sequencing or other mechanical classification; if requirement intent genuinely cannot be inferred, preserve it and report the blocker in plain language
-  | repair_plan: exact_actions[{owner, operation, source, target, expected_effect}] ∧ paths ⊆ requirements/ ∧ preserve(normative_meaning)
-  | repair_plan.targets = concrete_paths(snapshot_at_planning)
-  | downstream_findings → pending_or_handoff(write_authorization = none)
-  | if(repair_authorized): repair_plan.paths ⊆ approval_scope
+  | ∀ finding ∈ findings:
+    deterministic(finding.repair)
+      → action(finding) ∈ deterministic_actions ∧ apply_without_approval(action(finding))
+    ∧ ¬deterministic(finding.repair)
+      → action(finding) ∈ semantic_actions ∧ add_to_bounded_plan(action(finding))
+  | semantic(finding) ≡ finding.repair.class ∈ {atomicity, designator_identity, clause_meaning, dependencies, attribution, requirement_disposition}
+  | preserve(finding.subject) ∧ report(finding) when intent(finding) = unknown
+  | project_requirement(index) ≻ index_convention(index) ≻ generic_heuristic
+  | designator_repair(finding) → preserve(identity(finding.subject)) unless explicit_project_convention_requires(finding) ∧ references_resolvable(finding)
+  | clause_repair(finding) = split → independent_assertions(split) ∧ clear_contract(split) ∨ preserve(finding.subject)
+  | clause_repair(finding) = compound_by_design → unambiguous_contract(finding) ∨ preserve(finding.subject)
+  | rationale_repair(finding) = remove → source_supported(rationale) ∨ remove_only_rationale(rationale)
+  | dependency_repair(finding) = reorder → explicit_index_policy(finding) ∧ record(dependency_evidence(finding))
+  | mechanical_repair(finding) → resolve_without_human_question(finding)
+  | repair_plan ≔ exact_actions[{owner, operation, source, target, expected_effect}]
+      ∧ ∀ action ∈ repair_plan: inside_requirements(action.target) ∧ preserve(normative_meaning(action))
+  | repair_plan.targets ≔ concrete_paths(snapshot_at_planning(repair_plan.paths))
+  | repair_authorized ≔ human_approved(repair_plan) ∧ repair_plan.paths ⊆ approval_scope
   | return(repair_plan_ready = true ∧ repair_plan)
 
 λ gybis-req-check_offer_repair(report).
@@ -269,7 +251,6 @@ disable-model-invocation: true
   precondition: human_approved = true ∧ current_pass ≤ max_repair_passes
   | action: apply_requirements_owned repair actions only, within approved exact paths
   | owner = /gybis-req-tend ∨ /gybis-req-refine → separately invoke owner with matching approved requirements actions
-  | owner ∈ downstream_owners → no_write ∧ create_handoff
   | parent approval may narrow but never add child targets or operations
   | no_per_finding_questions: use(repair_policy) for mechanical decisions
   | if(owner_skill_has_no_preapproved_plan_contract): do_not_invoke_as_writer ∧ report(owner_skill_handoff_required)
@@ -288,7 +269,29 @@ disable-model-invocation: true
   | stop: report_status = "PASS" ∨ repair_progress = false ∨ repair_passes ≥ max_repair_passes
   | return(verification_complete = true ∧ report ∧ repair_progress)
 
-λ gybis-req-check_generate_report(designator_findings, ordering_findings, clause_findings, coverage_findings, traceability_findings).
+λ gybis-req-check_validate(index, modules).
+  req_model ≔ parse(index, modules)
+  complete(req_model) ≡
+    startup_complete(req_model)
+    ∧ designator_validation(req_model).complete
+    ∧ ordering_validation(req_model).complete
+    ∧ clause_validation(req_model).complete
+    ∧ traceability_validation(req_model).complete
+  findings ≔ union(
+    designator_validation(req_model).findings,
+    ordering_validation(req_model).findings,
+    clause_validation(req_model).findings,
+    traceability_validation(req_model).findings)
+  errors ≔ {finding ∈ findings | finding.severity = error}
+  warnings ≔ {finding ∈ findings | finding.severity = warning}
+  result ≔
+    complete(req_model) = false → {pass: FAIL, findings}
+    ∨ errors ≠ ∅ → {pass: FAIL, findings}
+    ∨ warnings ≠ ∅ → {pass: WARNINGS, findings}
+    ∨ {pass: PASS, findings: ∅}
+  return(result)
+
+λ gybis-req-check_generate_report(designator_findings, ordering_findings, clause_findings, traceability_findings).
   findings ≔ ⋃ all finding sets
   | errors ≔ count(severity = error) | warnings ≔ count(severity = warning) | infos ≔ count(severity = info)
   | overall_status ≔ errors > 0 ? "FAIL" : (warnings > 0 ? "WARNINGS" : "PASS")
@@ -301,18 +304,17 @@ disable-model-invocation: true
   | semantic_repairs: modify only when human_approved = true ∧ state = APPLYING_REPAIRS ∧ path ∈ repair_plan.paths ∧ path ∈ approval_scope
   | ¬ modify(implementation ∨ upstream/ ∨ skill_files)
   | ¬ delete(requirements/)
-  | downstream_findings → pending_or_handoff
+  | downstream_artifacts → read_only_out_of_scope
   | ∀ written_path: canonical_path(written_path) ∈ requirements/
 
 λ gybis-req-check_regression_contract(x).
   invariant: requirements/ ∃ throughout
+  | invariant: req-check never reads or writes artifacts outside requirements/
   | invariant: diagnosis is read-only until deterministic repair classification completes
   | invariant: deterministic repairs require no semantic approval
   | invariant: deterministic repair writes require change = deterministic
   | invariant: semantic repair writes require human_approved = true
   | invariant: semantic repair writes ⊆ repair_plan.paths ∧ approval_scope
-  | invariant: not-ready stages are pending, never uncovered or explicit_NA
-  | invariant: every binding REQ at every ready stage has represented evidence ∨ no_change_needed reason ∨ uncovered warning
   | invariant: forward_requirement_reference alone ≠ implementation_dependency ∧ ≠ ordering_error
   | invariant: definitional_or_boundary_forward_reference → info ∧ ¬ordering_error
   | invariant: acyclic_forward_implementation_dependency ∧ ¬explicit_strict_module_order → info ∧ record(implementation_prerequisite_order)

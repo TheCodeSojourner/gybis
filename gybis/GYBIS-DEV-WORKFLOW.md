@@ -26,9 +26,9 @@ Every requirement recorded in `requirements/` is binding. A stage is not a lifec
 - tests and implementation
 - documentation
 
-`/gybis-req-check` reports every requirement as `represented`, `no_change_needed`, `pending_stage`, or `uncovered` at each applicable ready stage. A missing or invalid stage is `pending_stage`; it does not defer or exclude the requirement. `uncovered` means a ready stage lacks a distinct effect that the requirement should have in that layer.
+`/gybis-req-check` validates only the internal consistency and completeness of `requirements/`. It checks designators, module ordering, clause structure, internal references, and traceability footers. It does not inspect downstream artifacts or report downstream stage readiness.
 
-Vocabulary and requirements track together. `/gybis-req-propagate` may seed missing canonical terms, and `/gybis-vocab-tend` resolves terminology decisions. `/gybis-req-check` and `/gybis-req-weed` remain the follow-up tools for missing or conflicting downstream evidence.
+Vocabulary and requirements track together. `/gybis-req-propagate` may seed missing canonical terms, and `/gybis-vocab-tend` resolves terminology decisions. `/gybis-req-weed` remains the tool for divergence involving downstream evidence.
 
 ## 3. Curate Vocabulary
 
