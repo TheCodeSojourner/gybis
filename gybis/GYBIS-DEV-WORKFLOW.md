@@ -36,7 +36,7 @@ Check whether the capability needs a durable cross-layer term in [vocabulary.md]
 
 Add a term (i.e., `/gybis-vocab-tend`) only when it is normative, reused across project layers, or ambiguous enough that future artifacts need one canonical name. Prefer canonical PascalCase terms so they can be reused consistently.
 
-Do not add incidental implementation details, tool names, one-off examples, or configuration knobs to the vocabulary. If the vocabulary is drifting or ambiguous, validate and repair it with `/gybis-vocab-check` and `/gybis-vocab-weed` before moving on.
+Do not add incidental implementation details, tool names, one-off examples, or configuration knobs to the vocabulary. Use `/gybis-vocab-check` for internal vocabulary integrity and `/gybis-vocab-weed` for cross-layer divergence.
 
 When requirements introduce canonical stakeholder-facing terms, the vocabulary stage should represent them. A missing or unresolved vocabulary stage is `pending_stage` or an actionable vocabulary gap, not evidence that the requirement is deferred.
 

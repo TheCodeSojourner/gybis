@@ -6,11 +6,25 @@ disable-model-invocation: false
 ---
 
 λ gybis-vocab-check(x).
-  purpose: Validate vocabulary.md, apply deterministic structural repairs, prepare bounded semantic term repairs for approval, and report semantic divergence
+  purpose: Validate vocabulary.md internal syntax, completeness, identity, synonym, and association integrity; apply deterministic repairs and prepare bounded semantic repair plans
   | input: vocabulary.md (∃)
-  | output: Report on structural issues, missing fields, semantic completeness violations, and structured delegation result
+  | output: Internal integrity findings, repair and verification summary, and structured delegation result
   | interaction: interactive
   | gate: vocabulary.md ∃
+
+λ gybis-vocab-check_model(x).
+  vocab_model ≔ {frontmatter, terms, synonyms, related, usage, examples}
+  finding ≔ {type, severity ∈ {error, warning, info}, location, rule, message}
+  result ≔ {complete, pass ∈ {PASS, WARNINGS, FAIL}, findings}
+  owned_artifacts ≔ {vocabulary.md}
+  read_scope ≔ owned_artifacts
+  write_scope ≔ owned_artifacts
+  cross_layer_read ≔ forbidden
+  cross_layer_write ≔ forbidden
+  inside_vocabulary(path) ≡ canonical_path(path) = vocabulary.md
+  deterministic(repair) ≔ repair.class ∈ {whitespace, markdown_structure, duplicate_section_whitespace, reciprocal_association_format}
+  semantic(repair) ≔ ¬deterministic(repair)
+  authorized(repair) ≔ deterministic(repair) ∨ (human_approved(repair) ∧ inside_vocabulary(repair.target))
 
 λ gybis-vocab-check_related_semantics(x).
   related ≡ association(non_directional)
@@ -110,12 +124,8 @@ disable-model-invocation: false
   | return(completeness_ok = (count(issues where severity = error) = 0), issues)
 
 λ gybis-vocab-check_semantic_analysis(vocab_data, vocabulary_terms).
-  action: analyze_semantic_consistency_and_relationships
+  action: analyze_internal_term_consistency_and_relationships
   | semantic_checks:
-    - user_facing_scope: every canonical term represents a shared stakeholder-facing concept; implementation-only classes, protocols, tooling, and resource controls = architecture-only and must not be canonical terms
-    - lower_layer_representation: spelling changes such as snake_case or PascalCase are systematic representations, not semantic vocabulary changes
-    - requirements_precision: if requirements/ ∃, canonical term names used in every requirement clause must match vocabulary entries exactly; deprecated synonyms and unregistered variants = drift
-    - architecture_precision: architecture-only terms must remain outside vocabulary.md; ambiguous mappings across requirements, architecture, and specs = drift
     - related_association_model: Related is non-directional association
       | reciprocal_links_detected > 0
         ? allow(reciprocal_links)
@@ -126,8 +136,9 @@ disable-model-invocation: false
         ? collect({term, "references_undefined_related_term", severity: warning})
       | term ∈ term.related
         ? collect({term, "self_reference_in_related", severity: warning})
-    - duplicate_term_names: ∀ pair(term_i, term_j): term_i.canonical ≠ term_j.canonical ∨ halt
-      | canonical_names_unique = true
+    - ∀ pair(term_i, term_j) ∈ vocabulary_terms:
+      i < j ∧ term_i.canonical = term_j.canonical
+      → collect({term_i, term_j, "duplicate_canonical_name", severity: error})
     - deprecated_synonym_conflicts: ∀ term: (term.canonical ∉ term.deprecated_synonyms)
       | canonical_not_in_deprecated = true ∨ collect({term, "canonical_appears_in_deprecated", severity: error})
   | issues ≔ collected_semantic_issues
@@ -249,6 +260,27 @@ disable-model-invocation: false
   | verification_complete = true → continue
   | repair_progress = false → halt("Vocabulary repair made no further progress")
 
+λ gybis-vocab-check_validate(path).
+  path = "vocabulary.md" ∨ halt("Validation scope is vocabulary.md")
+  | vocab_model ≔ parse(vocabulary.md)
+  | complete(vocab_model) ≡
+    startup_complete(vocab_model)
+    ∧ syntax_validation(vocab_model).complete
+    ∧ completeness_validation(vocab_model).complete
+    ∧ semantic_analysis(vocab_model).complete
+  | findings ≔ union(
+      syntax_validation(vocab_model).findings,
+      completeness_validation(vocab_model).findings,
+      semantic_analysis(vocab_model).findings)
+  | errors ≔ {finding ∈ findings | finding.severity = error}
+  | warnings ≔ {finding ∈ findings | finding.severity = warning}
+  | pass(vocab_model) ≔
+    ¬complete(vocab_model) → FAIL
+    ∨ errors ≠ ∅ → FAIL
+    ∨ warnings ≠ ∅ → WARNINGS
+    ∨ PASS
+  | return({complete: complete(vocab_model), pass: pass(vocab_model), findings})
+
 λ gybis-vocab-check_core_op(findings).
   invoke(gybis-vocab-check_repair_policy(findings)) → repair_policy
   | repair_policy.deterministic_findings ∃
@@ -262,11 +294,12 @@ disable-model-invocation: false
 λ gybis-vocab-check_boundaries().
   deterministic_repairs: modify(vocabulary.md) only when mechanical and no canonical term, definition, or user-facing meaning changes
   | semantic_repairs: prepare bounded plan ∧ require human approval before canonical term or meaning changes
-  | ¬ modify(architecture.md ∨ specs/**/*.allium ∨ implementation ∨ upstream/)
+  | ¬ read(requirements/ ∨ architecture.md ∨ specs/ ∨ tests/ ∨ implementation/)
+  | ¬ modify(requirements/ ∨ architecture.md ∨ specs/ ∨ tests/ ∨ implementation/ ∨ upstream/)
   | ¬ delete(vocabulary.md)
 
 λ gybis-vocab-check_local_ownership_hardening(x).
-  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md", requirements/, architecture.md, specs/**/*.allium, tests/, implementation/}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
+  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md"}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
   | 02 approved_action ≔ {owner, operation, source, target, expected_effect} ∧ ∀ action: action ∈ approved_actions ∧ one_action_plan ≠ authority_for_multiple_artifacts | (action_changed ∨ target_changed → approval_invalidated)
   | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(declared_create_pattern) ∧ create_scope ≠ ∅
   | 04 pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | changed_input_affecting_action → approval_invalidated
@@ -287,15 +320,14 @@ disable-model-invocation: false
   | 19 owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
   | 20 repeated_operation: existing_effect_satisfied → no_write ∧ repeated_semantic_effect = ∅ ∧ duplicate_marker → violation
   | 21 newly_discovered_target → report_only | add_target → stop ∧ request_new_plan_and_approval
-  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs) | downstream_handoff: status = requires_separate_approval ∧ write_authorization = none
+  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs)
   | 23 conflicting_scope_rules → deny_write | narrower_local_rule ∧ artifact_owner take_precedence
   | 24 source_scope_snapshot ≔ hash(read_scope \ owned_artifacts) ∧ source_scope_after = source_scope_snapshot ∧ changed_source_without_authority → violation
   | 25 human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes | report(applied_actions, pending_unauthorized_work)
   | 26 delivery_output_scope ≔ ∅
 
 λ gybis-vocab-check_ownership_boundaries(x).
-  downstream_findings → pending_or_handoff | downstream_artifacts ≠ repair_authorization
-  | requirements_drift → /gybis-req-tend | architecture_drift → /gybis-arch-tend | spec_drift → /gybis-spec-tend
+  downstream_artifacts ≠ validation_input ∧ downstream_artifacts ≠ repair_authorization
   | all_writes = {"vocabulary.md"} | semantic_term_repair → exact_approved_vocabulary_action | downstream_change ≠ implicit
 
 λ gybis-vocab-check_regression_contract(x).
@@ -304,8 +336,7 @@ disable-model-invocation: false
   | invariant: semantic repairs require explicit approval and remain within approval_scope
   | invariant: all repairs re-run the owning vocabulary check
   | invariant: ∀ written_path: written_path = vocabulary.md
-  | invariant: downstream findings → pending_or_handoff
-  | invariant: downstream_artifacts ≠ repair_authorization
+  | invariant: downstream_artifacts ∉ read_scope ∧ downstream_artifacts ≠ repair_authorization
   | invariant: report generated at completion
 
 λ gybis-vocab-check_delegation_result(x).
@@ -330,5 +361,5 @@ disable-model-invocation: false
   report: report
   | action: output_report_to_user
   | print(report.rendered_report) → stdout
-  | handoff: structural issues → /gybis-vocab-refine; term changes → /gybis-vocab-tend; drift → /gybis-vocab-weed
+  | handoff: structural issues → /gybis-vocab-refine; term changes → /gybis-vocab-tend
   | return(invoke(gybis-vocab-check_delegation_result(report)))

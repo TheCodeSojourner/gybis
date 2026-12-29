@@ -445,7 +445,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-spec-tend` (`/gs-tend`)                                  | Update specs with impact analysis                         |
 | `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve divergence between specs and code                 |
 | `/gybis-weed`                                                    | Reconcile downstream layers in top-down source-of-truth order |
-| `/gybis-vocab-check` (`/gv-check`)                               | Validate vocabulary.md syntax & semantics                 |
+| `/gybis-vocab-check` (`/gv-check`)                               | Check vocabulary.md internal syntax and structure          |
 | `/gybis-vocab-describe` (`/gv-describe`)                         | Describe vocabulary in stakeholder prose                  |
 | `/gybis-vocab-distill` (`/gv-distill`)                           | Extract vocabulary from arch/specs/code                   |
 | `/gybis-vocab-explain` (`/gv-explain`)                           | Explain vocabulary in dev prose                           |

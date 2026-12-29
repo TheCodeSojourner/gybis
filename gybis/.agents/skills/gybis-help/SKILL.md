@@ -58,7 +58,7 @@ CRITICAL CONSTRAINTS:
 | `/gybis-spec-propagate` (`/gs-propagate {concern\|domain\|all}`) | Create initial code/tests |
 | `/gybis-spec-tend` (`/gs-tend`) | Update specs with impact analysis |
 | `/gybis-spec-weed` (`/gs-weed`) | Resolve divergence between specs and code |
-| `/gybis-vocab-check` (`/gv-check`) | Validate vocabulary.md syntax & semantics |
+| `/gybis-vocab-check` (`/gv-check`) | Check vocabulary.md internal syntax, completeness, and associations |
 | `/gybis-vocab-describe` (`/gv-describe`) | Describe vocabulary in stakeholder prose |
 | `/gybis-vocab-distill` (`/gv-distill`) | Extract vocabulary from arch/specs/code |
 | `/gybis-vocab-explain` (`/gv-explain`) | Explain vocabulary in dev prose |
