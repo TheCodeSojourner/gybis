@@ -94,7 +94,7 @@ The gybis workflow is built around four deliberate actions that the human choose
 
 - `check` verifies whether a layer is valid, applies deterministic repairs that belong to that layer, and prepares approved semantic repairs when repair authority requires human review.
 - `refine` polishes a single layer's structure and readability while preserving intended meaning.
-- `tend` evolves a single layer with human-approved intent before the drift spreads downstream.
+- `tend` evolves exactly one owned layer with human-approved intent; weed owns adjacent-boundary diagnosis.
 - `weed` resolves mismatch across neighboring layers or implementation when two artifacts no longer describe the same truth.
 
 The boundary is: **`check` verifies one domain, applies deterministic repairs automatically, and prepares bounded semantic repairs for approval.** Each repair re-runs the owning check. `req-check` and `spec-check` use their domain-specific repair paths; `tend` acts only on an explicitly requested change in one domain, `refine` acts within one domain after integrity validation, and `weed` acts only across an approved adjacent-layer boundary.
@@ -135,7 +135,7 @@ The pattern is intentionally hierarchical: run `check` first. It verifies one do
 | --------- | ------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------- |
 | `check`   | You want a diagnostic pass before making changes  | Review findings; the skill reports any semantic blocker it stopped on | Findings or a clean pass           |
 | `refine`  | `check` reports structural or clarity issues      | Verify meaning is preserved in the final report                 | Clearer artifact with same meaning |
-| `tend`    | You know the intended refinement for one artifact | Explain the change, review impact, and approve edits               | A layer updated in place           |
+| `tend`    | You know the intended change for one artifact     | Explain the change and approve exact owned edits                    | A layer updated in place           |
 | `weed`    | The real problem is divergence between artifacts  | Choose which side should move, then approve the correction         | Layers realigned and re-verified   |
 
 ## Workflow Cheat Sheet
@@ -420,7 +420,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-arch-migrate` (`/ga-migrate`)                            | Migrate legacy architecture without requirement duplication |
 | `/gybis-arch-propagate` (`/ga-propagate`)                        | Create initial specs from arch                            |
 | `/gybis-arch-refine` (`/ga-refine`)                              | Refine architecture structure & clarity                   |
-| `/gybis-arch-tend` (`/ga-tend`)                                  | Update arch with impact analysis                          |
+| `/gybis-arch-tend` (`/ga-tend`)                                  | Update architecture locally                               |
 | `/gybis-arch-weed` (`/ga-weed`)                                  | Resolve architecture/specifications divergence            |
 | `/gybis-check`                                                   | Check req, vocab, arch, and specs in layer order; apply deterministic repairs directly |
 | `/gybis-fini`                                                    | Persist memory before terminate                           |
@@ -439,7 +439,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-req-explain` (`/gr-explain`)                             | Explain requirements in dev prose or markdown             |
 | `/gybis-req-propagate` (`/gr-propagate`)                         | Annotate specs/tests with REQ traceability                |
 | `/gybis-req-refine` (`/gr-refine`)                               | Refine requirements structure & clarity; explicit interactive or safe-only autonomous mode |
-| `/gybis-req-tend` (`/gr-tend`)                                   | Update requirements with impact analysis                  |
+| `/gybis-req-tend` (`/gr-tend`)                                   | Update requirements locally                               |
 | `/gybis-req-weed` (`/gr-weed`)                                   | Resolve requirements/vocabulary divergence                |
 | `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`)         | Validate selected Allium specs with external verification  |
 | `/gybis-spec-describe` (`/gs-describe {concern\|domain\|all}`)   | Describe specs in stakeholder prose or markdown           |
@@ -447,7 +447,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-spec-explain` (`/gs-explain {concern\|domain\|all}`)     | Explain specs in dev prose or markdown                    |
 | `/gybis-spec-propagate` (`/gs-propagate {concern\|domain\|all}`) | Create initial code/tests                                 |
 | `/gybis-spec-refine` (`/gs-refine`)                              | Refine specs structure & clarity                          |
-| `/gybis-spec-tend` (`/gs-tend`)                                  | Update specs with impact analysis                         |
+| `/gybis-spec-tend` (`/gs-tend`)                                  | Update specifications locally                            |
 | `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve specifications/tests-and-implementation divergence |
 | `/gybis-weed`                                                    | Coordinate adjacent-boundary weed passes                  |
 | `/gybis-vocab-check` (`/gv-check`)                               | Check vocabulary.md internal syntax and structure          |
@@ -456,7 +456,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-vocab-explain` (`/gv-explain`)                           | Explain vocabulary in dev prose                           |
 | `/gybis-vocab-propagate` (`/gv-propagate`)                       | Create initial architecture from req + vocab              |
 | `/gybis-vocab-refine` (`/gv-refine`)                             | Refine vocabulary structure & clarity                     |
-| `/gybis-vocab-tend` (`/gv-tend`)                                 | Update vocabulary with impact analysis                    |
+| `/gybis-vocab-tend` (`/gv-tend`)                                 | Update vocabulary locally                                 |
 | `/gybis-vocab-weed` (`/gv-weed`)                                 | Resolve vocabulary/architecture divergence               |
 
 ## Upstream Citations

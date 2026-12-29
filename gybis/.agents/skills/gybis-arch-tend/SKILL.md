@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Evolve architecture based on developer input while maintaining VSM integrity
   | input: architecture.md ∃
   | output: architecture.md evolved with developer-approved changes
+  | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
   | interaction: interactive
   | gate: architecture.md ∃
 
@@ -163,11 +164,11 @@ disable-model-invocation: true
 
 λ gybis-arch-tend_boundaries().
   owned_artifacts ≔ {"architecture.md"}
-  | read_scope ≔ {architecture.md, vocabulary.md, requirements/, specs/**/*.allium, tests/, implementation}
+  | read_scope ≔ {architecture.md}
   | read_only_source_scope ≔ read_scope \ owned_artifacts
   | write_scope ≔ owned_artifacts
-  | downstream_impacts ≔ {specifications, tests, implementation}
-  | report(downstream_impacts) ∧ handoff(downstream_impacts, exact_owner)
+  | adjacent_diagnosis ≔ /gybis-arch-weed
+  | handoff(adjacent_diagnosis, exact_owner)
   | ¬ modify(specs/**/*.allium)
   | ¬ modify(implementation)
   | ¬ modify(upstream/)
@@ -183,7 +184,7 @@ disable-model-invocation: true
 
 λ gybis-arch-tend_deliver(x).
   report: {layers_changed, internal_consistency_status}
-  | handoff: {owner_skill: /gybis-arch-weed, artifact: exact_downstream_artifact, reason: downstream_divergence, required_operation: diagnose, blocking: false, approval_required: true_for_repair}
+  | handoff: {owner_skill: /gybis-arch-weed, artifact: architecture.md, reason: owned_architecture_changed, required_operation: diagnose_adjacent_boundary, blocking: false, approval_required: false_for_diagnosis}
   | handoff: {owner_skill: /gybis-arch-check, artifact: architecture.md, reason: verify_owned_change, required_operation: read_only_diagnostic, blocking: true_until_PASS, approval_required: false}
   | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
       ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation

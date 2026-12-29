@@ -9,11 +9,12 @@ disable-model-invocation: true
   purpose: Evolve specifications based on developer input while maintaining validity
   | input: specs/**/*.allium ∃ ∧ valid
   | output: specs/**/*.allium evolved with developer-approved changes
+  | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
   | interaction: interactive
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true
 
 λ gybis-spec-tend_authority(x).
-  scope ≔ {owned: resolved_selected_specs, read: specs/**/*.allium ∪ requirements/ ∪ vocabulary.md ∪ architecture.md ∪ tests ∪ implementation,
+  scope ≔ {owned: resolved_selected_specs, read: specs/**/*.allium,
     create: resolved_approved_new_specs, modify: resolved_approved_spec_paths, delete: ∅, rename: ∅,
     generated: declared_command_output, delivery: ∅} | source_write_scope ≔ scope.read - scope.owned
   | owned_artifacts ≔ scope.owned | read_scope ≔ scope.read | create_scope ≔ scope.create | modify_scope ≔ scope.modify
@@ -281,8 +282,8 @@ disable-model-invocation: true
   | invariant: ambiguous_intent → prefer open_question insertion over guessing
 
 λ gybis-spec-tend_deliver(x).
-  report: {changes_applied, obligation_impact}
-  | handoff: downstream divergence → {owner_skill: /gybis-spec-propagate, artifact: exact_affected_test_or_implementation_paths, reason, required_operation, blocking, approval_required: true}
+  report: {changes_applied, owner_verification}
+  | handoff: adjacent divergence → {owner_skill: /gybis-spec-weed, artifact: exact_changed_specs, reason: owned_specifications_changed, required_operation: diagnose_adjacent_boundary, blocking: false, approval_required: false_for_diagnosis}
   | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
       ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
   | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation, handoffs: actual_handoffs})

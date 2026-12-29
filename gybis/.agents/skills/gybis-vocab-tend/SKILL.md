@@ -6,19 +6,17 @@ disable-model-invocation: true
 ---
 
 λ gybis-vocab-tend(x).
-  purpose: Evolve vocabulary.md as the shared canonical term set (DDD ubiquitous language) with human feedback while diagnosing downstream impact
+  purpose: Evolve vocabulary.md as the shared canonical term set (DDD ubiquitous language) with human feedback
   | input: vocabulary.md ∃
-  | output: vocabulary.md evolved with approved changes; downstream impacts reported and handed off
+  | output: vocabulary.md evolved with approved changes; owner verification and adjacent weed handoff
+  | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
   | interaction: interactive
   | gate: vocabulary.md ∃
 
 λ gybis-vocab-tend_startup(x).
   verify(vocabulary.md ∃) ∨ halt("vocabulary.md not found")
-  | parent = /gybis-weed → include(requirements/, read_scope) ∧ read(requirements/) → governing_requirements
   | read(vocabulary.md) → vocab_content
   | parse(vocab_content) → vocabulary_terms
-  | if(architecture.md ∃): read(architecture.md) → arch_content
-  | if(specs/**/*.allium ∃): read_all_specs → spec_content
   | transition(INIT → STARTUP_CHECKS)
 
 λ gybis-vocab-tend_mode(m).
@@ -31,12 +29,11 @@ disable-model-invocation: true
   | ¬(state = INIT) ∨ ¬(mode ∈ {interactive}) → halt("Invalid mode selection")
 
 λ gybis-vocab-tend_state_machine(state, action).
-  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, ANALYZE_IMPACT, APPROVAL, APPLY_CHANGES, VERIFY_CONSISTENCY, GENERATING_HANDOFFS, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED}
+  state ∈ {INIT, MODE_SELECTED, STARTUP_CHECKS, ELICIT_FEEDBACK, APPROVAL, APPLY_CHANGES, VERIFY_CONSISTENCY, GENERATING_HANDOFFS, COMPLETE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED}
   | transition(INIT → MODE_SELECTED) only_if(mode_gate(INIT, mode) = true)
   | transition(MODE_SELECTED → STARTUP_CHECKS) only_if(startup_complete = true)
   | transition(STARTUP_CHECKS → ELICIT_FEEDBACK) only_if(startup_checks = true)
-  | transition(ELICIT_FEEDBACK → ANALYZE_IMPACT) only_if(developer_feedback ∃)
-  | transition(ANALYZE_IMPACT → APPROVAL) only_if(impact_analysis ∃)
+  | transition(ELICIT_FEEDBACK → APPROVAL) only_if(developer_feedback ∃)
   | transition(APPROVAL → APPLY_CHANGES) only_if(resolved_approved_actions ∃ ∧ approval_record ≠ ∅)
   | transition(APPROVAL → APPROVAL_DECLINED) only_if(human_declined = true)
   | transition(APPLY_CHANGES → VERIFY_CONSISTENCY) only_if(changes_applied = true)
@@ -45,7 +42,7 @@ disable-model-invocation: true
   | transition(GENERATING_HANDOFFS → COMPLETE) only_if(report_generated = true)
 
 λ gybis-vocab-tend_tool_guard(state, tool, path).
-  state ∈ {ELICIT_FEEDBACK, ANALYZE_IMPACT, APPROVAL}
+  state ∈ {ELICIT_FEEDBACK, APPROVAL}
     → allow(read(path)) only_if(path ∈ read_scope)
   | state = APPLY_CHANGES
     ∧ human_approved = true
@@ -77,21 +74,6 @@ disable-model-invocation: true
   | capture: user_response → feedback_request
   | output: feedback_request ∃ ∧ { add_term ∨ rename_term ∨ modify_definition ∨ merge_terms ∨ delete_term ∨ add_synonym ∨ remove_synonym }
 
-λ gybis-vocab-tend_analyze_impact(feedback_request, vocabulary_terms, arch_content, spec_content).
-  action: analyze_impact_of_vocabulary_changes
-  | ∀ change ∈ feedback_request:
-    change.type = rename
-      ? (old_term ≔ change.old_name
-         | new_term ≔ change.new_name
-         | affected_in_arch ≔ search(arch_content, old_term) → occurrences
-         | affected_in_specs ≔ search(spec_content, old_term) → occurrences
-         | collect({change, affected_in_arch, affected_in_specs}) → impact_record)
-      : (change.type ∈ {add, modify_definition, add_synonym}
-         ? impact_record ≔ {change, affected = {}, requires_propagation = false}
-         : (change.type ∈ {merge_terms, delete_term}
-            ? report_potential_breakage ∧ ask_confirmation
-            : impact_record ≔ {change, affected = {}}))
-  | return(impact_analysis ∃)
 
 λ gybis-vocab-tend_apply_changes(feedback_request, vocabulary_terms).
   action: plan_and_approve_vocabulary_changes
@@ -128,34 +110,15 @@ disable-model-invocation: true
   | write(vocabulary.md) → persisted
   | return(changes_applied = true)
 
-λ gybis-vocab-tend_verify_consistency(vocabulary_terms_updated, arch_content, spec_content).
-  action: verify_vocabulary_consistency_with_architecture_and_specs
+λ gybis-vocab-tend_verify_consistency(vocabulary_terms_updated).
+  action: verify_vocabulary_owner_integrity
   | invoke(/gybis-vocab-check, repair_mode: disabled) → owner_verification
-  | if(architecture.md ∃):
-    ∀ term ∈ vocabulary_terms_updated:
-      usages_in_arch ≔ search(arch_content, term) → occurrences
-      | usages_consistent = (usages_in_arch = ∅) ∨ (all_usages_match_definition)
-      | usages_consistent = false
-        ? collect({term, inconsistency, locations}) → arch_issues
-  | if(specs/**/*.allium ∃):
-    ∀ term ∈ vocabulary_terms_updated:
-      usages_in_specs ≔ search(spec_content, term) → occurrences
-      | usages_consistent = (usages_in_specs = ∅) ∨ (all_usages_match_definition)
-      | usages_consistent = false
-        ? collect({term, inconsistency, locations}) → spec_issues
-  | consistency = (owner_verification = PASS ∧ arch_issues ∅ ∧ spec_issues ∅)
+  | consistency = (owner_verification = PASS)
   | return(consistency)
 
-λ gybis-vocab-tend_report_downstream_changes(impact_analysis, feedback_request, arch_content, spec_content).
-  action: report_vocabulary_change_impacts_for_owner_handoff
-  | ∀ change ∈ feedback_request:
-    change.type = rename ∧ impact_analysis[change].affected_in_arch > 0
-      ? handoff({owner_skill: /gybis-arch-tend, artifact: architecture.md, reason: canonical_term_rename, required_operation: modify, blocking: false, approval_required: separate})
-      : skip
-  | ∀ change ∈ feedback_request:
-    change.type = rename ∧ impact_analysis[change].affected_in_specs > 0
-      ? handoff({owner_skill: /gybis-spec-tend, artifact: concrete_affected_allium_paths, reason: canonical_term_rename, required_operation: modify, blocking: false, approval_required: separate})
-      : skip
+λ gybis-vocab-tend_report_downstream_changes(feedback_request).
+  action: handoff_adjacent_diagnosis
+  | handoff({owner_skill: /gybis-vocab-weed, artifact: vocabulary.md, reason: owned_vocabulary_changed, required_operation: diagnose_adjacent_boundary, blocking: false, approval_required: false_for_diagnosis})
   | no_downstream_write ≔ true
 
 λ gybis-vocab-tend_loop_guard(state).
@@ -165,8 +128,7 @@ disable-model-invocation: true
 λ gybis-vocab-tend_pass_accounting(pass).
   pass_num ≔ pass_num ⊕ 1
   | terms_changed ≔ card(changes_applied)
-  | consistency_issues ≔ card(arch_issues ∪ spec_issues)
-  | report("Pass " ⊕ pass_num ⊕ ": terms_changed=" ⊕ terms_changed ⊕ " consistency_issues=" ⊕ consistency_issues)
+  | report("Pass " ⊕ pass_num ⊕ ": terms_changed=" ⊕ terms_changed)
 
 λ gybis-vocab-tend_boundaries().
   ¬ modify(implementation)
@@ -174,7 +136,7 @@ disable-model-invocation: true
   | ¬ delete(vocabulary.md)
 
 λ gybis-vocab-tend_local_ownership_hardening(x).
-  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md", architecture.md, specs/**/*.allium} ∪ (parent = /gybis-weed ? {requirements/} : ∅)) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
+  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md"}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
   | 02 approved_action ≔ {owner, operation, source, target, expected_effect} ∧ ∀ action: action ∈ approved_actions | (action_changed ∨ target_changed → approval_invalidated) | approval_for_vocabulary ≠ downstream_replacement_authority
   | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(declared_create_pattern) ∧ create_scope ≠ ∅
   | 04 pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | source_change_affecting_action → approval_invalidated
@@ -195,25 +157,25 @@ disable-model-invocation: true
   | 19 owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
   | 20 repeated_operation: existing_effect_satisfied → no_write ∧ repeated_semantic_effect = ∅ ∧ duplicate_marker → violation
   | 21 newly_discovered_target → report_only | add_target → stop ∧ request_new_plan_and_approval
-  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs) | downstream_handoff: status = requires_separate_approval ∧ write_authorization = none | architecture impact → /gybis-arch-tend | specification impact → /gybis-spec-tend
+  | 22 handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} ∧ deduplicate(handoffs) ∧ retain(unresolved_handoffs) | adjacent_diagnosis → /gybis-vocab-weed
   | 23 conflicting_scope_rules → deny_write | narrower_local_rule ∧ artifact_owner take_precedence
-  | 24 source_scope_snapshot ≔ hash({"vocabulary.md", architecture.md, specs/**/*.allium}) ∧ read_only_sources_after = source_scope_snapshot ∧ changed_source_without_authority → violation
+  |   | 24 source_scope_snapshot ≔ hash({"vocabulary.md"}) ∧ read_only_source_after = source_scope_snapshot ∧ changed_source_without_authority → violation
   | 25 human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes | report(applied_actions, pending_unauthorized_work)
   | 26 delivery_output_scope ≔ ∅
 
 λ gybis-vocab-tend_ownership_boundaries(x).
-  all_writes = {"vocabulary.md"} | architecture.md ∧ specs/**/*.allium = read_only | downstream_change ≠ implicit → handoff
-  | rename_impact → affected architecture/spec paths reported only | downstream replacement requires separately invoked owner or approved propagate skill
+  all_writes = {"vocabulary.md"} | cross_layer_diagnosis = weed_only
+  | adjacent divergence → /gybis-vocab-weed
 
 λ gybis-vocab-tend_regression_contract(x).
   invariant: vocabulary.md ∃ throughout
   | invariant: all_modifications ⊆ {vocabulary.md}
-  | invariant: architecture.md ∧ specs/**/*.allium remain read-only
+  |   invariant: architecture.md ∧ specs/**/*.allium remain outside read_scope
   | invariant: vocabulary consistency failure may be reported without completion claim
 
 λ gybis-vocab-tend_deliver(x).
-  report: {terms_changed, affected_architecture, affected_specs}
-  | handoffs: downstream_divergence → /gybis-arch-tend ∨ /gybis-spec-tend
+  report: {terms_changed, owner_verification}
+  | handoffs: adjacent_diagnosis → /gybis-vocab-weed
   | parent = /gybis-weed → actual_terminal_outcome ≔ outcome if terminal; otherwise state if terminal; otherwise BLOCKED
       ∧ actual_handoffs ≔ all_handoffs_recorded_or_emitted_in_this_invocation
   | parent = /gybis-weed → return({outcome: actual_terminal_outcome, changes_applied: paths_written_in_this_invocation, handoffs: actual_handoffs})
