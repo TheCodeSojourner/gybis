@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Coordinate adjacent-boundary weed passes; reuse owner reports and stop at exact boundary handoffs
   | input: optional project root ∧ optional boundary selection
   | output: BoundaryReports ∧ owner ValidationReports ∧ verification evidence ∧ phase checkpoints
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: autonomous
   | gate: project_root ∃
 

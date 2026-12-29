@@ -9,10 +9,12 @@ disable-model-invocation: false
   purpose: Diagnose architecture/specification divergences at the adjacent architecture-specifications boundary and repair only architecture-owned findings
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid
   | output: architecture-owned resolutions, read-only specification findings, and owner handoffs
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true
 
 λ gybis-arch-weed_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(architecture.md ∃) ∨ halt("architecture.md not found")

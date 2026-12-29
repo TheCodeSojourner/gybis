@@ -11,10 +11,12 @@ disable-model-invocation: true
   | input: implementation_root (read-only) for concrete S1 operational bindings
   | output: architecture.md containing VSM S5-S1 lambda expressions
   | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: autonomous_after_exact_create_approval
   | gate: specs ∃ ∧ architecture.md ¬∃ ∧ gybis-allium-gate(specs/) = true ∧ implementation_path_resolvable = true
 
 λ gybis-arch-distill_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | invoke(internal/gybis-allium-gate(specs/)) = true ∨ halt("specs invalid")
   | preload: [internal/gybis-allium-analyse]

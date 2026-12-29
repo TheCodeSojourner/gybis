@@ -9,11 +9,13 @@ disable-model-invocation: true
   purpose: Refine requirements, vocabulary, architecture, and specifications directly, one layer at a time, applying structural-only improvements without nested Gybis owner sessions or approval stalls
   | input: optional project root ∧ optional layer selection
   | output: layer refinement reports ∧ change log ∧ phase checkpoints
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: autonomous
   | gate: project_root ∃ ∧ target layer artifact ∃
 
 λ gybis-refine_sequence(x).
   preflight: repository state ∧ owning skill contracts of the selected layers
+  | read: internal/reference/ownership-and-report-contract.md
   | snapshot: upstream sources ∧ current targets before planning
   | read: internal/reference/ownership-and-report-contract.md
   | report: reuse ValidationReport only_if snapshot_hashes_match

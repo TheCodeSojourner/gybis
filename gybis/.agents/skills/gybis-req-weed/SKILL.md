@@ -9,6 +9,7 @@ disable-model-invocation: false
   purpose: Identify and resolve divergence between requirements/ and vocabulary.md within the adjacent requirements-vocabulary boundary
   | input: requirements/ ∃ ∧ vocabulary.md ∃
   | output: adjacent-boundary repair report, owner handoffs, and read-only verification evidence
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: requirements/ ∃ ∧ vocabulary.md ∃
 
@@ -37,6 +38,7 @@ disable-model-invocation: false
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-weed_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
   | verify(vocabulary.md ∃) ∨ handoff(/gybis-req-propagate, vocabulary.md, missing_adjacent_target, create, blocking=true)

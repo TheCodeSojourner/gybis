@@ -11,6 +11,7 @@ disable-model-invocation: true
   | input_from_parent: optional preapproved_repair_plan from /gybis-req-check ∨ vocabulary_bootstrap_only from /gybis-weed
   | output: vocabulary.md bootstrapped ∧ updated specs/tests with REQ traceability annotations ∧ architecture delta report
   | report_contract: source snapshot, target snapshot, owner VerificationReport, and ownership transfer
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: requirements/ ∃ ∧ req_check_status(requirements/) ∈ {PASS, WARNINGS}
 
@@ -36,6 +37,7 @@ disable-model-invocation: true
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-propagate_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-normalize]
   | precondition: requirements/ ∃ ∧ readable = true

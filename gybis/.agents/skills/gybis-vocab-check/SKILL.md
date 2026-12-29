@@ -34,7 +34,8 @@ disable-model-invocation: false
   | note: two_way_links_are_normal_associations_not_circular_dependency_errors
 
 λ gybis-vocab-check_startup(x).
-  read(vocabulary.md) → content
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
+  | read(vocabulary.md) → content
   | parse(content) → vocab_data ∨ halt("vocabulary.md is not valid markdown or YAML frontmatter")
   | transition(INIT → STARTUP_CHECKS)
 
@@ -301,23 +302,11 @@ disable-model-invocation: false
   | ¬ delete(vocabulary.md)
 
 λ gybis-vocab-check_local_ownership_hardening(x).
-  01 operation_authority: owned_artifacts = {"vocabulary.md"} ∧ read_scope = exact_resolved({"vocabulary.md"}) ∧ write_scope = owned_artifacts ∧ create_scope = delete_scope = rename_scope = ∅ ∧ modify_scope = owned_artifacts ∧ source_write_scope = ∅ ∧ operation_not_declared → deny | ∀ written_path: written_path ∈ write_scope ∧ unapproved_cross_layer_write → forbidden ∧ no_inferred_approval
-  | 02 approved_action ≔ {owner, operation, source, target, expected_effect} ∧ ∀ action: action ∈ approved_actions ∧ one_action_plan ≠ authority_for_multiple_artifacts | (action_changed ∨ target_changed → approval_invalidated)
-  | 03 resolved_write_scope ≔ concrete_paths(snapshot_at_planning) = {"vocabulary.md"} ∧ approval_scope = resolved_write_scope ∧ new_path → match(declared_create_pattern) ∧ create_scope ≠ ∅
-  | 04 pre_write: target_snapshot_matches_approved_snapshot ∨ halt("Target changed; renewed approval required") | changed_input_affecting_action → approval_invalidated
-  | 05 state = VERIFYING_REPAIRS → allow(read(path)) ∧ deny(write(path)) | verification_failure → clear(prior_approval_state) ∧ record fresh_approval_required_handoff ∧ transition(FAIL → COMPLETE_WITH_HANDOFFS; UNAVAILABLE ∨ MALFORMED → BLOCKED) ∧ new_correction → separate_authority_and_approval
-  | 06 verification_mode ≔ read_only_diagnostic ∧ owning_check.repair_mode = disabled ∧ verification_write → forbidden
-  | 07 outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | COMPLETE_WITH_HANDOFFS lists(owner, artifact, operation, approval) | COMPLETE → owner_verification = PASS ∧ no_undisclosed_owner_work
-  | 08 bootstrap_exception ≔ ∅
-  | 09 parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations ∧ child_accepts_only_matching_approved_actions
-  | 10 deterministic_repair_classes ≔ {whitespace, markdown_structure, duplicate_section_whitespace, reciprocal_association_format} | repair_not_in_declared_classes → semantic_or_ambiguous → approval_or_handoff | meaning_change ≠ deterministic
-  | 11 canonical_path("vocabulary.md") ∈ canonical_write_scope ∧ traversal_or_scope_escape → deny
-  | 12 side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_label ≠ read_only_evidence
-  | 13 scope_entry ≔ exact_file | exact_glob | exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
-  | 14 delegation_mode ∈ {read_only, mutating} | read_only_delegation → child_repair_mode = disabled ∧ child_write_scope = ∅
-  | 15 on_failure: report(applied_actions, failed_action, remaining_actions) | reverify(applied_targets) | remaining_approval = ∅
-  | 16 approval_scope.lifecycle ≔ current_invocation ∧ approval_not_reusable_across_invocations ∧ interrupted_invocation → renew_confirmation_or_replan
-  | 17 approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp} | human_approved = true → approval_record ≠ ∅
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
+  | owned_artifacts ≔ {"vocabulary.md"} | read_scope ≔ owned_artifacts | write_scope ≔ owned_artifacts
+  | create_scope ≔ delete_scope ≔ rename_scope ≔ ∅
+  | modify_scope ≔ {"vocabulary.md"}
+  | deterministic_repair_classes ≔ {whitespace, markdown_structure, duplicate_section_whitespace, reciprocal_association_format}
   | 18 generated_scope ≔ declared_command_output ∧ generated_output_not_authorized(source_write_scope) ∧ cleanup_generated → explicit_operation
   | 19 owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
   | 20 repeated_operation: existing_effect_satisfied → no_write ∧ repeated_semantic_effect = ∅ ∧ duplicate_marker → violation

@@ -9,6 +9,7 @@ disable-model-invocation: false
   purpose: Identify and resolve divergences between architecture, specs, and implementation
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid, implementation ∃
   | output: exact divergence report, owner handoffs, complete obligation evidence, and read-only test status
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ implementation ∃ ∧ obligation_evidence_complete = true
   | derivation: test_obligations ≔ gybis-allium-normalize(specs/) → {envelopes | source = "plan"} → deterministic obligation enumeration
@@ -54,6 +55,7 @@ disable-model-invocation: false
   | suggested_next: divergence(code_wrong) → handoff(/gybis-spec-propagate) | divergence(spec_wrong) → handoff(/gybis-spec-tend)
 
 λ gybis-spec-weed_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-normalize]

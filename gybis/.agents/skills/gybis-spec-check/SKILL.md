@@ -27,6 +27,7 @@ disable-model-invocation: false
   cross_layer_write ≔ forbidden
 
 λ gybis-spec-check_authority(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   scope ≔ {owned: selected_scope_files, read: selected_scope_files ∪ internal/reference/allium/**,
     source: ∅, target: selected_scope_files,
     create: ∅, modify: selected_deterministic_repair_files, delete: ∅, rename: ∅, generated: declared_command_output, delivery: ∅}
@@ -44,7 +45,7 @@ disable-model-invocation: false
     types: operation_types, record: {invocation_id, approved_actions, resolved_paths, operation_types, decision_timestamp}}
   | approval_scope ≔ approval.paths | approval_record ≔ approval.record
   | human_approved → approval.record ≠ ∅ | ∀ action: action ∈ approval.actions ∧ stable(action, target, source)
-  | approval.scope ≔ approval.paths ∧ approval.lifecycle = current_invocation ∧ interrupted/new_target → stop ∧ replan ∧ renewed_approval
+  | approval.scope ≔ approval.paths ∧ common_write_authority.applies
   | write: external_allium_diagnostic_verdict = true ∧ operation_declared
     ∧ canonical_path(target) ∈ canonical(resolved_write_scope) ∧ approved_snapshot(target, input)
     ∧ deterministic_repair_class ∈ deterministic_repair_classes
@@ -83,6 +84,7 @@ disable-model-invocation: false
   | return({scope_root, scope_files})
 
 λ gybis-spec-check_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-analyse, internal/gybis-allium-check, internal/gybis-allium-normalize, internal/gybis-allium-gate]

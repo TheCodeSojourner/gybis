@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: all present artifacts among {vocabulary.md, architecture.md, specs/**/*.allium, implementation}; read each if present
   | output: requirements/requirements-index.md + requirements/requirements-{module}.md ∧ vocabulary term candidates list (not written to vocabulary.md)
   | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: (vocabulary.md ∃ ∨ architecture.md ∃ ∨ specs/**/*.allium ∃ ∨ implementation ∃) ∧ requirements/ ¬∃
 
@@ -35,6 +36,7 @@ disable-model-invocation: true
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-distill_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-analyse]
   | precondition: downstream artifacts ∃ ∧ requirements/ ¬∃ ∧ artifacts_readable = true

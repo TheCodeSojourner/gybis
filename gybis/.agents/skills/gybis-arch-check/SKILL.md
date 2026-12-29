@@ -29,6 +29,7 @@ disable-model-invocation: false
   authorized(repair) ≔ deterministic(repair) ∨ (human_approved(repair) ∧ inside_architecture(repair.target))
 
 λ gybis-arch-check_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | repo_root_canonical ≔ resolve_realpath(repository_root)
@@ -329,20 +330,11 @@ disable-model-invocation: false
   | ¬ delete(architecture.md)
 
 λ gybis-arch-check_local_ownership_hardening(x).
-  [01,08,10] authority={read=exact_resolved_read_scope,create=∅,modify={owned_architecture_path},delete=∅,rename=∅} ∧ undeclared_operation→deny ∧ bootstrap_exception=∅
-  | deterministic_repairs={duplicate_section_headers,duplicate_section_whitespace,section_order_without_content_change} ∧ repair_not_in_set→approval_or_handoff
-  | [02–04,09,16–17,21] exact_action={owner,operation,source,target,expected_effect}∧approval_scope=resolved_scope=concrete_paths(snapshot_at_planning)∧new_path→match(create_pattern)
-  | ∧ record={invocation_id,approved_actions,resolved_paths,operation_types,decision_timestamp} ∧ human_approved⇒record≠∅ ∧ lifecycle=current_invocation ∧ pre_write_snapshot_matches
-  | ∧ changed(action,target,snapshot)∨interrupted∨discovered_target⇒invalidate∧stop∧replan; parent may_only_narrow; child accepts matching_actions_only
-  | [05–06,14,19] VERIFYING_REPAIRS⇒read_only_diagnostic∧deny(write)∧child_repair_mode=disabled∧child_write_scope=∅∧verification_write→forbidden
-  | ∧ failure→clear(approved_actions,approval_record,approval_scope,repair_authorized)→REPAIR_OFFER∧fresh_plan_and_approval
-  | [07,22,25] terminal∈{COMPLETE,COMPLETE_NO_WRITE,COMPLETE_WITH_HANDOFFS,APPROVAL_DECLINED,BLOCKED,HALTED} ∧ deduplicated_handoff={owner_skill,artifact,reason,required_operation,blocking,approval_required}
-  | ∧ COMPLETE_WITH_HANDOFFS lists_handoff∧COMPLETE⇒no_undisclosed_owner_work∧declined∨cancelled⇒APPROVAL_DECLINED∧deny_all_writes
-  | [11–13,23] canonical_write=resolve_realpath(path,base=repo_root_canonical)∧canonical_write=owned_architecture_path∧canonical_write∈descendant_scope(repo_root_canonical)∧symlink_or_traversal_escape→deny_write
-  | ∧entry∈{exact_file,exact_glob,exact_directory_tree}∧tree⇒recursion_policy∧hidden_or_generated⇒explicit_authority
-  | ∧ conflict→deny_write∧narrower_local_rule∧artifact_owner win; [12] side_effectful_tool⇒scope_checked∧shell_effects_resolved∧delegate_authority_valid∧read_only_label≠evidence
-  | [15,20] failure⇒report(applied,failed,remaining)∧reverify(applied_targets)∧remaining_approval=∅∧effect_satisfied→no_write∧no_repeated_semantic_effect∧duplicate_marker→violation
-  | [18,24,26] generated_scope=∅∧output_not_authorized_by_source∧cleanup⇒explicit_operation∧hash(read_only_source_scope) unchanged∨violation∧delivery_output_scope=∅≠repair_scope
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
+  | owned_artifacts ≔ {"architecture.md"} | read_scope ≔ owned_artifacts
+  | write_scope ≔ owned_architecture_path
+  | create_scope ≔ delete_scope ≔ rename_scope ≔ ∅
+  | deterministic_repairs ≔ {duplicate_section_headers, duplicate_section_whitespace, section_order_without_content_change}
 
 λ gybis-arch-check_regression_contract(x).
   invariant: owned_architecture_path ∃ throughout ∧ owned_architecture_path ∈ descendant_scope(repo_root_canonical)

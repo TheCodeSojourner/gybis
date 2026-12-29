@@ -10,10 +10,12 @@ disable-model-invocation: true
   | input: architecture.md (∃ + complete), specs/**/*.allium (all ∃ + valid), implementation source
   | output: vocabulary.md with candidate terms, conflicts, and human-resolved canonical forms
   | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ vocabulary.md ¬∃
 
 λ gybis-vocab-distill_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → halt_on(false)
   | verify(architecture.md ∃) ∨ halt("architecture.md not found")
   | verify(specs/**/*.allium ∃) ∨ halt("specs/**/*.allium not found")

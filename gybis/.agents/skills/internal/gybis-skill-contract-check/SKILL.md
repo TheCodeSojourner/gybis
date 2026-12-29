@@ -93,6 +93,15 @@ description: Internal skill - not user-facing
       ∨ body(skill) contains("pre_write")
       ∨ violation(architecture_write_without_boundary_gate, skill.name)
 
+λ gybis-skill-contract-check_check_shared_write_contract(skill).
+  mutating(skill)
+    → skill declares startup_contract = read(internal/reference/ownership-and-report-contract.md)
+      ∧ startup_block(skill) contains("read(internal/reference/ownership-and-report-contract.md)")
+      ∧ body(skill) contains inline(write_scope)
+      ∧ body(skill) contains inline(approval_scope)
+      ∧ body(skill) contains inline(VERIFYING)
+      ∨ violation(shared_write_contract_missing_or_incomplete, skill.name)
+
 λ gybis-skill-contract-check_check_check_repairs(skill).
   action(skill.name) = check ∧ skill.name = gybis-spec-check
     → body(skill) contains("verifier")
@@ -155,6 +164,7 @@ description: Internal skill - not user-facing
         check_weed_verifier(skill),
         check_adjacent_weed_boundary(skill),
         check_architecture_write_boundary(skill),
+        check_shared_write_contract(skill),
         check_check_repairs(skill),
         check_create_only(skill),
         check_absence_spelling(skill),

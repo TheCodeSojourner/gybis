@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: specs/**/*.allium ∃ ∧ valid
   | output: specs/**/*.allium structurally refined with behavior-preservation evidence
   | report_contract: consume ValidationReport ∧ emit RefinementReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | stale_report: run gybis-spec-check only_if report_missing ∨ snapshot_hash_changed
   | interaction: interactive ∨ autonomous(safe_only)
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ explicit_human_mode_selection() ≡ true
@@ -53,6 +54,7 @@ disable-model-invocation: true
   | suggested_next: invoke(/gybis-spec-propagate) → run_tests → invoke(/gybis-spec-weed)
 
 λ gybis-spec-refine_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-check, internal/gybis-allium-analyse, internal/gybis-allium-normalize, internal/gybis-allium-gate, internal/gybis-allium-plan]

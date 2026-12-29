@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: specs/**/*.allium ∃ ∧ valid
   | output: specs/**/*.allium evolved with developer-approved changes
   | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true
 
@@ -50,6 +51,7 @@ disable-model-invocation: true
   | suggested_next: invoke(/gybis-spec-propagate) → run_tests → invoke(/gybis-spec-weed)
 
 λ gybis-spec-tend_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-analyse, internal/gybis-allium-check]

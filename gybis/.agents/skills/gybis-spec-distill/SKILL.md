@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: implementation source code (any language, including test files)
   | output: specs/{domain}/*.allium files valid per invoke(internal/gybis-allium-gate, specs/)
   | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: implementation ∃ ∧ specs/{domain}/*.allium ¬∃
 
@@ -55,6 +56,7 @@ disable-model-invocation: true
   | suggested_next: review(intended_vs_accidental_behavior) → invoke(/gybis-spec-propagate) → run_tests_against_existing_code → invoke(/gybis-spec-weed)
 
 λ gybis-spec-distill_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → halt_on(false)
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-check, internal/gybis-allium-gate]

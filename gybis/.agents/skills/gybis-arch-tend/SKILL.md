@@ -10,10 +10,12 @@ disable-model-invocation: true
   | input: architecture.md ∃
   | output: architecture.md evolved with developer-approved changes
   | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: architecture.md ∃
 
 λ gybis-arch-tend_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | verify(architecture.md ∃) ∨ halt("architecture.md not found")
   | if(vocabulary.md ∃): preload(vocabulary.md) → vocab_terms ∧ vocab_available = true

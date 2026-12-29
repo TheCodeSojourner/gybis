@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
   | output: Implementation code and test suite generated, consistent, passing, and supported by complete obligation evidence
   | report_contract: source snapshot, target snapshot, owner verification, and generated-evidence handoff
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ obligation_evidence_complete = true
   | parent = /gybis-weed: obligation_evidence_complete is a completion gate, not a precondition for creating missing tests or implementation
@@ -78,6 +79,7 @@ disable-model-invocation: true
   | return({scope_root, scope_files})
 
 λ gybis-spec-propagate_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-normalize]

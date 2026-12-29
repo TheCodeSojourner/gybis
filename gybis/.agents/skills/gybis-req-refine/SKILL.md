@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: requirements/ ∃ ∧ optional preapproved_repair_plan ∧ optional {invocation_mode, parent, parent_user_invoked}
   | output: restructured requirements/ preserving designator semantics and structured delegation result
   | report_contract: consume ValidationReport ∧ emit RefinementReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | stale_report: run gybis-req-check only_if report_missing ∨ snapshot_hash_changed
   | interaction: interactive ∨ autonomous(safe_only)
   | gate: requirements/ ∃ ∧ authorized_mode_selection ≡ true
@@ -39,6 +40,7 @@ disable-model-invocation: true
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-refine_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   verify(authorized_mode_selection = true) ∨ halt("An authorized refine mode selection is required")
   | invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")

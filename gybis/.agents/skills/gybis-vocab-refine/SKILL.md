@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: vocabulary.md ∃ ∧ parseable
   | output: vocabulary.md structurally refined with semantic-preservation evidence
   | report_contract: consume ValidationReport ∧ emit RefinementReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | stale_report: run gybis-vocab-check only_if report_missing ∨ snapshot_hash_changed
   | interaction: interactive ∨ autonomous(safe_only)
   | gate: vocabulary.md ∃ ∧ explicit_human_mode_selection() ≡ true
@@ -21,6 +22,7 @@ disable-model-invocation: true
   | suggested_next: run vocabulary validation
 
 λ gybis-vocab-refine_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-ref-check) → true ∨ halt("Reference check failed")
   | verify(vocabulary.md ∃) ∨ halt("vocabulary.md not found")
   | read(vocabulary.md) → vocab_content

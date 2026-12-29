@@ -70,3 +70,30 @@ Handoff {
 
 Handoffs are deduplicated. Missing reports are created on demand. Missing artifacts
 route to propagate or distill rather than being assumed converged.
+
+## Common write authority
+
+Unless a skill declares a stricter exception, every mutating skill applies:
+
+```text
+write_authority {
+  operation_not_declared → deny
+  resolved_write_scope ≔ concrete_paths(snapshot_at_planning)
+  approval_scope.lifecycle ≔ current_invocation
+  interrupted_invocation → renew_approval_or_replan
+  target_changed_since_planning → replan
+  traversal_or_scope_escape → deny
+  approved_action ≔ {owner, operation, source, target, expected_effect}
+  pre_write: target_snapshot_matches_approved_snapshot
+  side_effectful_tool → resolve_effect_scope
+  repeated_operation_effect_satisfied → no_write
+  newly_discovered_target → report_only_and_stop
+  state = VERIFYING → read_only
+  on_failure → report(applied, failed, remaining)
+  outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS,
+             APPROVAL_DECLINED, BLOCKED, HALTED}
+}
+```
+
+Human approval records are invocation-local. Delegated repair or verification
+is write-forbidden unless the parent explicitly declares a matching write scope.

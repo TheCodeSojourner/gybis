@@ -10,10 +10,12 @@ disable-model-invocation: true
   | input: architecture.md ∃, specs/**/*.allium ¬∃
   | output: exactly approved new specs/**/*.allium files created and valid
   | report_contract: source snapshot, target snapshot, owner VerificationReport, and ownership transfer
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: autonomous_after_exact_plan_approval
   | gate: architecture.md ∃ ∧ specs/**/*.allium ¬∃
 
 λ gybis-arch-propagate_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | preload: [internal/gybis-allium-analyse, internal/gybis-allium-check, internal/gybis-allium-gate]
   | verify(architecture.md ∃) ∨ halt("architecture.md not found")

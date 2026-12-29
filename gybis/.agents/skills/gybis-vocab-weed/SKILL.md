@@ -9,10 +9,12 @@ disable-model-invocation: false
   purpose: Identify vocabulary drift at the adjacent vocabulary-architecture boundary, repair vocabulary.md, and hand off architecture-owned corrections
   | input: vocabulary.md ∃ ∧ architecture.md ∃
   | output: vocabulary-only repairs plus exact downstream owner handoffs and read-only recheck evidence
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: vocabulary.md ∃ ∧ architecture.md ∃
 
 λ gybis-vocab-weed_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(vocabulary.md ∃) ∨ halt("vocabulary.md not found")
   | verify(architecture.md ∃) ∨ handoff(/gybis-vocab-propagate, architecture.md, missing_adjacent_target, create, blocking=true)

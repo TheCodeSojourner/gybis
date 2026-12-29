@@ -9,11 +9,13 @@ disable-model-invocation: true
   purpose: Check requirements, vocabulary, architecture, and specifications directly in layer order and apply deterministic evidence-backed repairs to each owned artifact, without nested Gybis owner sessions or approval stalls
   | input: optional project root
   | output: layer check reports ∧ repair log ∧ downstream_pending_report ∧ phase checkpoints
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: autonomous
   | gate: project_root ∃
 
 λ gybis-check_sequence(x).
   preflight: repository state ∧ owning skill contracts of the four layers
+  | read: internal/reference/ownership-and-report-contract.md
   | snapshot: upstream sources ∧ current targets before planning
   | read: internal/reference/ownership-and-report-contract.md
   | report: reuse ValidationReport only_if snapshot_hashes_match

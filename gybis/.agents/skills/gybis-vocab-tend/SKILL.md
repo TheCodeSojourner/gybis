@@ -10,10 +10,12 @@ disable-model-invocation: true
   | input: vocabulary.md ∃
   | output: vocabulary.md evolved with approved changes; owner verification and adjacent weed handoff
   | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: vocabulary.md ∃
 
 λ gybis-vocab-tend_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   verify(vocabulary.md ∃) ∨ halt("vocabulary.md not found")
   | read(vocabulary.md) → vocab_content
   | parse(vocab_content) → vocabulary_terms

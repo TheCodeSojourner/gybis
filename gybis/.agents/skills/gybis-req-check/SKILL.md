@@ -28,29 +28,15 @@ disable-model-invocation: true
   authorized(repair) ≔ deterministic(repair) ∨ (human_approved(repair) ∧ inside_requirements(repair.target))
 
 λ gybis-req-check_ownership_hardening(x).
-  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/} | write_scope ≔ owned_artifacts
-  | downstream_artifacts ≔ ∅ | cross_layer_write ≔ forbidden | approval_scope ≔ resolved_requirements_write_scope
-  | create_scope ≔ ∅ | modify_scope ≔ resolved_requirements_write_scope | delete_scope ≔ ∅ | rename_scope ≔ ∅
-  | source_scope ≔ read_scope ∖ write_scope | source_write_scope ≔ ∅
-  | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
-  | resolved_write_scope ≔ concrete_paths(snapshot_at_planning) | approval_scope.lifecycle ≔ current_invocation | interrupted_invocation → renew_confirmation_or_replan
-  | approval_record ≔ {invocation_id, approved_actions, resolved_paths, operation_types, source_snapshot, decision_timestamp} | human_approved = true → approval_record ≠ ∅
-  | pre_write: target_snapshot_matches_approved_snapshot ∧ source_snapshot_matches_approved_source_snapshot ∨ halt("Target or source changed; renewed approval required") | canonical_path(path) ∈ canonical_write_scope ∨ deny(write(path))
-  | traversal_or_scope_escape → deny | scope_entry ≔ exact_file ∨ exact_glob ∨ exact_directory_tree | exact_directory_tree → declared_recursion_policy | hidden_and_generated_files → explicit_authority_required
-  | side_effectful(tool) → scope_checked | shell_command → classify_and_resolve_effects | delegate_skill → validate_child_authority | read_only_delegation: child_repair_mode = disabled ∧ child_write_scope = ∅
-  | parent_approval: may_narrow(child_plan) ∧ may_not_add_targets ∧ may_not_add_operations | child_accepts_only_matching_approved_actions
-  | state = VERIFYING → allow(read(path)) ∧ deny(write(path)) | verification_mode ≔ read_only_diagnostic | owning_check.repair_mode ≔ disabled | new_correction → separate_authority_and_approval
-  | owner_verification ∈ {PASS, FAIL, UNAVAILABLE, MALFORMED} | COMPLETE requires owner_verification = PASS | owner_verification ∈ {UNAVAILABLE, MALFORMED} → COMPLETE_WITH_HANDOFFS ∨ BLOCKED
-  | bootstrap_exception: not_applicable_no_artifact_creation | deterministic_repair_classes ≔ {formatting, duplicate_whitespace, derived_footer_regeneration, mechanically_reversible_representation} | repair_not_in_declared_classes → approval_or_handoff
-  | repeated_operation: existing_effect_satisfied → no_write ∧ duplicate_marker → violation | newly_discovered_target → report_only ∧ stop ∧ request_new_plan_and_approval | conflicting_scope_rules → deny_write
-  | generated_scope ≔ declared_command_output | generated_output_not_authorized(source_write_scope) | cleanup_generated → explicit_operation | protected_source_scope ≔ source_scope | source_scope_snapshot ≔ hash(protected_source_scope) | source_scope_after = source_scope_snapshot
-  | delivery_output_scope ≔ ∅ | delivery_output_scope ≠ repair_scope
-  | on_failure: report(applied_actions, failed_action, remaining_actions) ∧ reverify(applied_targets) ∧ remaining_approval = ∅
-  | handoff ≔ {owner_skill, artifact, reason, required_operation, blocking, approval_required} | deduplicate(handoffs)
-  | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
+  | owned_artifacts ≔ {requirements/} | read_scope ≔ owned_artifacts | write_scope ≔ owned_artifacts
+  | create_scope ≔ ∅ | delete_scope ≔ ∅ | rename_scope ≔ ∅
+  | modify_scope ≔ exact_resolved_requirements_paths
+  | cross_layer_write ≔ forbidden
 
 λ gybis-req-check_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
+  | read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | verify(requirements/requirements-index.md ∃) ∨ halt("requirements index not found")
   | read(requirements/requirements-index.md) → index_content
   | index_conventions: verify index declares domain_prefixes (closed set) ∧ normative_mapping; missing conventions declarations = warning (consumers would have to re-derive them)

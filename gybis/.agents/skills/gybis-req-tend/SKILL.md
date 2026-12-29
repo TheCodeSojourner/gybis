@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: requirements/ ∃ ∧ (plain_language_change_request ∨ optional preapproved_change_plan)
   | output: updated requirements/{index, module files} with owned verification and weed handoff
   | report_contract: consume ValidationReport ∧ emit owner snapshot and VerificationReport
+  | startup_contract: read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   | interaction: interactive
   | gate: requirements/ ∃
 
@@ -35,6 +36,7 @@ disable-model-invocation: true
   | outcome ∈ {COMPLETE, COMPLETE_NO_WRITE, COMPLETE_WITH_HANDOFFS, APPROVAL_DECLINED, BLOCKED, HALTED} | human_declined ∨ cancelled → outcome = APPROVAL_DECLINED ∧ deny_all_writes
 
 λ gybis-req-tend_startup(x).
+  read(internal/reference/ownership-and-report-contract.md) → common_write_authority
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
   | read(requirements/requirements-index.md) → index_content
