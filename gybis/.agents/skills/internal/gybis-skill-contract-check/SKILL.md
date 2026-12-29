@@ -72,6 +72,18 @@ description: Internal skill - not user-facing
     → ∀ artifact ∈ writable(skill.tool_guard): verifier ∃ for artifact
     ∨ violation(weeder_without_verifier, unverified_artifacts)
 
+λ gybis-skill-contract-check_check_adjacent_weed_boundary(skill).
+  action(skill.name) = weed ∧ skill.name ≠ gybis-weed
+    → boundary_declared(skill) ∈ {
+        requirements/vocabulary,
+        vocabulary/architecture,
+        architecture/specifications,
+        specifications/tests-and-implementation
+      }
+      ∧ read_scope(skill) ⊆ boundary_adjacent_artifacts(boundary_declared(skill))
+      ∧ write_scope(skill) ⊆ target_owner_artifacts(boundary_declared(skill))
+      ∨ violation(adjacent_weed_boundary_drift, skill.name)
+
 λ gybis-skill-contract-check_check_check_repairs(skill).
   action(skill.name) = check ∧ skill.name = gybis-spec-check
     → body(skill) contains("verifier")
@@ -132,6 +144,7 @@ description: Internal skill - not user-facing
         check_model_invocation(skill),
         check_loop_role(skill),
         check_weed_verifier(skill),
+        check_adjacent_weed_boundary(skill),
         check_check_repairs(skill),
         check_create_only(skill),
         check_absence_spelling(skill),

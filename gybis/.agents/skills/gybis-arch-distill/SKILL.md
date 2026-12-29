@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: specs/**/*.allium files that are valid per gybis-allium-gate
   | input: implementation_root (read-only) for concrete S1 operational bindings
   | output: architecture.md containing VSM S5-S1 lambda expressions
+  | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
   | interaction: autonomous_after_exact_create_approval
   | gate: specs ∃ ∧ architecture.md ¬∃ ∧ gybis-allium-gate(specs/) = true ∧ implementation_path_resolvable = true
 

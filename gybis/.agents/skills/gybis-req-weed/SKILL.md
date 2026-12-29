@@ -6,14 +6,16 @@ disable-model-invocation: false
 ---
 
 λ gybis-req-weed(x).
-  purpose: Identify and resolve divergence between requirements/ and downstream artifacts (vocabulary, architecture, specs, tests, implementation) with human-decided resolution direction
-  | input: requirements/ ∃ ∧ downstream artifacts ∃
-  | output: converged requirements/ and downstream artifacts per human decisions
+  purpose: Identify and resolve divergence between requirements/ and vocabulary.md within the adjacent requirements-vocabulary boundary
+  | input: requirements/ ∃ ∧ vocabulary.md ∃
+  | output: adjacent-boundary repair report, owner handoffs, and read-only verification evidence
   | interaction: interactive
-  | gate: requirements/ ∃ ∧ (vocabulary.md ∃ ∨ architecture.md ∃ ∨ specs/**/*.allium ∃ ∨ tests ∃)
+  | gate: requirements/ ∃ ∧ vocabulary.md ∃
 
 λ gybis-req-weed_ownership_hardening(x).
-  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, test_paths, implementation} | write_scope ≔ requirements/
+  owned_artifacts ≔ {requirements/} | read_scope ≔ {requirements/, vocabulary.md} | write_scope ≔ requirements/
+  | boundary_scope ≔ requirements/vocabulary
+  | no_cross_boundary_read_scope: architecture.md ∪ specs/ ∪ tests ∪ implementation
   | create_scope ≔ ∅ | modify_scope ≔ exact_resolved_approved_requirements_paths | delete_scope ≔ rename_scope ≔ ∅
   | downstream_artifacts ≔ read_only_adjacencies | cross_layer_write ≔ forbidden
   | operation_not_declared → deny | approved_action ≔ {owner, operation, source, target, expected_effect} | action_changed ∨ target_changed ∨ source_changed → approval_invalidated
@@ -37,12 +39,9 @@ disable-model-invocation: false
 λ gybis-req-weed_startup(x).
   invoke(internal/gybis-internal-skill-check) → true ∨ halt("Internal skill check failed")
   | verify(requirements/ ∃) ∨ halt("requirements/ not found")
+  | verify(vocabulary.md ∃) ∨ handoff(/gybis-req-propagate, vocabulary.md, missing_adjacent_target, create, blocking=true)
   | read(requirements/) → req_content
-  | if(vocabulary.md ∃): read(vocabulary.md) → vocab_content
-  | if(architecture.md ∃): read(architecture.md) → arch_content
-  | if(specs/**/*.allium ∃): read_all_specs → spec_content
-  | if(tests ∃): read_tests → test_content
-  | verify(downstream ∃) ∨ halt("No downstream artifacts found")
+  | read(vocabulary.md) → vocab_content
   | modified_artifacts ≔ ∅
   | transition(INIT → STARTUP_CHECKS)
 
@@ -93,55 +92,29 @@ disable-model-invocation: false
 λ gybis-req-weed_pre_tool_check(state, tool, path).
   tool_guard(state, tool, path) = true ∨ halt("Tool not permitted in state " ⊕ state)
 
-λ gybis-req-weed_compare(req_content, vocab_content, arch_content, spec_content, test_content).
+λ gybis-req-weed_compare(req_content, vocab_content).
   divergences ≔ ∅
   resolved_divergence_ids ≔ ∅
   unresolved_decisions ≔ ∅
   no_change_decisions ≔ {}
-  semantic_comparison_results ≔ compare_noncoverage_classes(req_content, vocab_content, arch_content, spec_content, test_content)
-  coverage_gap_results ≔ ∅
+  semantic_comparison_results ≔ compare_requirements_vocabulary(req_content, vocab_content)
   binding_REQs ≔ all REQ clauses
   | classes:
-    - REQ_conflicts_arch: clause constraint absent/contradicted in architecture.md
-    - REQ_conflicts_spec: clause contradicted by .allium behavior
-    - REQ_conflicts_test: test assertion contradicts clause
-    - REQ_uncovered: binding REQ has a distinct effect in a ready downstream stage but lacks representation there
-    - REQ_pending_stage: downstream stage absent or has owning-check errors; informational, not a divergence
     - REQ_undefined_term: clause uses term not in vocabulary.md
     - REQ_non_canonical_term: clause uses non-canonical spelling of a defined term
-    - downstream_conflicts_REQ: downstream artifact encodes behavior with no governing REQ
-  | REQ_conflicts_arch → stage ≔ architecture | REQ_conflicts_spec → stage ≔ specs | REQ_conflicts_test → stage ≔ tests_and_implementation
-  | REQ_conflicts_{arch,spec,test} and REQ_uncovered apply only to binding_REQs in ready stages
-  | ∀ binding_REQ, ready_stage:
-    no_change_decisions[{REQ, stage}] ∃ → disposition(REQ, stage) ≔ no_change_needed ∧ record(no_change_decisions[{REQ, stage}])
-    | evidence(REQ, stage) ∃ → disposition(REQ, stage) ≔ represented ∧ record(evidence)
-    | no_distinct_effect(REQ, stage) → disposition(REQ, stage) ≔ no_change_needed ∧ record(reason)
-    | otherwise → coverage_gap_results ≔ coverage_gap_results ∪ {{id: stable_id(REQ, stage, REQ_uncovered), type: REQ_uncovered, REQ, stage, reason: missing representation for a distinct effect}}
-  | ∀ binding_REQ, not_ready_stage: disposition(REQ, stage) ≔ pending_stage
-  | no_change_needed requires an evidence-based reason; do not infer from missing files or missing references
+  | boundary_scope ≔ requirements/vocabulary
+  | no_distinct_effect(REQ, vocabulary) → no_change_needed with evidence
   | rationale_exclusion: differing or missing rationale: lines across layers are ¬divergences — rationale records intent, not behavior; only normative clause text generates conflicts; never compare rationale text when scoring convergence
-  | comparison_results ≔ semantic_comparison_results ∪ coverage_gap_results
-  | ∀ comparison_result ∈ comparison_results: collect({id: stable_id(type, REQ, location, stage), type, REQ, location, stage, description, reason, negotiability}) → divergences
+  | comparison_results ≔ semantic_comparison_results
+  | ∀ comparison_result ∈ comparison_results: collect({id: stable_id(type, REQ, location, vocabulary), type, REQ, location, stage = vocabulary, description, reason, negotiability}) → divergences
   | negotiability: stakeholder_decided REQ conflict = contractual (resolution limited to {req, investigate, skip}); AI_researched_fact conflict = negotiable
   | return({comparison_complete: true, divergences, stage_dispositions, pending_stages})
 
 λ gybis-req-weed_resolve(divergence).
   action: present_divergence_and_collect_human_decision
-  | divergence.type = REQ_conflicts_arch
-    ? ask_human("REQ " ⊕ REQ ⊕ " conflicts with architecture.md. Resolve as [req/arch/investigate/skip]?") → decision
-  | divergence.type = REQ_conflicts_spec
-    ? ask_human("REQ " ⊕ REQ ⊕ " conflicts with specification. Resolve as [req/spec/investigate/skip]?") → decision
-  | divergence.type = REQ_conflicts_test
-    ? ask_human("Test contradicts REQ " ⊕ REQ ⊕ ". Resolve as [req/test/investigate/skip]?") → decision
-  | divergence.type = REQ_uncovered
-    ? ask_human("The binding requirement " ⊕ plain_language_summary(REQ) ⊕ " has no evidence in ready stage " ⊕ stage ⊕ ". Choose [propagate/no_change_needed/investigate]. If no change is needed, give the reason.") → {decision, reason}
-  | divergence.type = REQ_pending_stage
-    ? report_pending_stage(REQ, stage) ∧ ¬collect_as_divergence
   | divergence.type = REQ_undefined_term ∨ REQ_non_canonical_term
     ? ask_human("REQ " ⊕ REQ ⊕ " term mismatch with vocabulary. Resolve as [req/investigate/skip]? (vocabulary changes go through /gybis-vocab-weed)") → decision
-  | divergence.type = downstream_conflicts_REQ
-    ? ask_human("Downstream behavior without governing REQ. Resolve as [req/investigate/skip]?") → decision
-  | decision ∈ {req, arch, spec, test, propagate, no_change_needed, investigate, skip}
+  | decision ∈ {req, vocab, investigate, skip}
   | decision = no_change_needed ∧ reason = ∅ → ask_human("Why is no change needed in " ⊕ stage ⊕ " for " ⊕ plain_language_summary(REQ) ⊕ "?") → reason
   | decision = no_change_needed → no_change_decisions[{REQ, stage}] ≔ reason
   | investigate ∨ skip → disposition(unresolved) ∧ unresolved_decisions ≔ unresolved_decisions ∪ {{divergence_id: divergence.id, REQ, stage, decision, reason}} ∧ decision_recorded ≔ true
@@ -165,14 +138,8 @@ disable-model-invocation: false
        ∧ approved_actions ≔ ∅
        ∧ approval_record ≔ ∅
        ∧ transition(CORRECTING → APPROVAL_DECLINED))
-  | resolve_mode = arch
-    ? record_handoff(/gybis-arch-tend, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
-  | resolve_mode = spec
-    ? record_handoff(/gybis-spec-tend, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
-  | resolve_mode = test
-    ? record_handoff(test_owner_skill, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
-  | resolve_mode = propagate
-    ? record_handoff(/gybis-req-propagate, divergence.location, reason, required_operation, blocking, approval_required = true) ∧ handoffs_recorded = true
+  | resolve_mode = vocab
+    ? record_handoff(/gybis-vocab-weed, vocabulary.md, divergence, modify, blocking=false, approval_required=true) ∧ handoffs_recorded = true
   | resolve_mode = no_change_needed
     ? (record({REQ, stage, reason}) in current_report_only only_if(reason ≠ ∅)
        ∧ resolved_divergence_ids ≔ resolved_divergence_ids ∪ {divergence.id}

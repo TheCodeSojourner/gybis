@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Propagate requirements and vocabulary to initial VSM architecture
   | input: requirements/ ∃, vocabulary.md ∃, architecture.md ¬∃, optional preapproved_repair_plan
   | output: architecture.md created and valid, containing VSM S5-S1 lambda expressions
+  | report_contract: source snapshot, target snapshot, owner VerificationReport, and ownership transfer
   | interaction: autonomous
   | gate: requirements/ ∃ ∧ vocabulary.md ∃ ∧ architecture.md ¬∃
   | rationale: bootstraps architecture.md — req drives architectural content, vocabulary drives the terms it is expressed in; /gybis-arch-tend, /gybis-arch-refine and /gybis-arch-weed own it thereafter

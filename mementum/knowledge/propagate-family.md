@@ -63,6 +63,8 @@ narrows from "only vocab skills write `vocabulary.md`" to "vocab skills own
 - Tend applies only an explicitly requested change in one domain and re-runs the owning check.
 - Refine optimizes one domain after integrity validation; user-facing requirements/vocabulary and AI-facing architecture/specs use their respective clarity/precision scopes.
 - Weed resolves only at adjacent boundaries: requirements/vocabulary, vocabulary/architecture, architecture/specs, and specs/tests/code.
+- Checks reuse owner ValidationReports only while artifact snapshot hashes match.
+- Refine consumes ValidationReports and emits RefinementReports.
 - Propagate moves top-down to the required lower layer; distill moves bottom-up to the owned higher layer.
 - Architecture entries link to supporting requirements only when a supporting requirement exists.
 - Architecture-only terms remain outside `vocabulary.md`.

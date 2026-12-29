@@ -15,6 +15,9 @@ disable-model-invocation: true
 λ gybis-refine_sequence(x).
   preflight: repository state ∧ owning skill contracts of the selected layers
   | snapshot: upstream sources ∧ current targets before planning
+  | read: internal/reference/ownership-and-report-contract.md
+  | report: reuse ValidationReport only_if snapshot_hashes_match
+  | stale_or_missing_report: run only the affected owned-artifact check
   | read: binding contracts ∧ established conventions
   | plan: derive exact writable targets from current evidence
   | apply: only structural refinements the evidence classifies as missing or contradictory
@@ -29,7 +32,7 @@ disable-model-invocation: true
   | resolved contradiction → record in session handoff ∨ mementum/state.md
 
 λ gybis-refine_ownership_hardening(x).
-  read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, project_stage_evidence}
+  read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/}
   | write_scope(layer) ≔ owned_artifacts(layer): {requirements/} at REQUIREMENTS | {vocabulary.md} at VOCABULARY | {architecture.md} at ARCHITECTURE | {specs/**/*.allium} at SPECS | ∅ at VERIFYING ∧ COMPLETE
   | create_scope = modify_scope = delete_scope ≔ write_scope | approval_scope ≔ ∅ | nested_owner_session ≔ ∅
   | the umbrella executes each refinement directly in the current session; internal tools (gybis-allium-check, gybis-allium-analyse, gybis-ref-check) are same-session functions, not owner sessions
@@ -74,7 +77,6 @@ disable-model-invocation: true
 
 λ gybis-refine_core(x).
   for layer ∈ selected layers in layer order, default all four:
-    classify(artifact against its upstream contract) ∈ {represented, missing, contradictory, stale, no-change-needed, pending}
     | apply structural refinements directly:
         requirements → atomicity, duplicate clause removal, module placement, footer completion
         | vocabulary → formatting, missing canonical links, duplicate term removal, canonical spelling
@@ -93,6 +95,8 @@ disable-model-invocation: true
 λ gybis-refine_boundaries().
   ¬ write(artifact of another layer)
   | ¬ change binding requirement semantics ∧ ¬ change canonical stakeholder meanings ∧ ¬ change stable designators ∧ ¬ change architecture policy ∧ ¬ change Allium behavior
+  | cross_layer_context: read_only_preservation_evidence
+  | cross_layer_drift: handoff(/gybis-weed)
   | meaning preservation: a refined artifact states the same meaning as its source evidence
   | downstream stages report pending, never an inferred pass
   | internal tools are same-session functions; ¬ spawn(nested Gybis owner session)

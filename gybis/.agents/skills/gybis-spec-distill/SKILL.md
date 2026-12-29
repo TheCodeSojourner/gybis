@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: distill Allium specifications from existing implementation, organized by domain
   | input: implementation source code (any language, including test files)
   | output: specs/{domain}/*.allium files valid per invoke(internal/gybis-allium-gate, specs/)
+  | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
   | interaction: interactive
   | gate: implementation ∃ ∧ specs/{domain}/*.allium ¬∃
 

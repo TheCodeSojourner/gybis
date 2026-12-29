@@ -9,6 +9,8 @@ disable-model-invocation: false
   purpose: Validate architecture.md internal structure, hierarchy, coherence, policy/enforcement boundaries, and constraints; apply deterministic structural repairs and prepare bounded semantic repair plans
   | input: architecture.md (∃)
   | output: Internal integrity findings, repair and verification summary, and structured delegation result
+  | report_contract: ValidationReport ∋ ArtifactSnapshot ∧ owner_verification
+  | reuse_rule: reuse report only_if snapshot_hashes_match
   | interaction: interactive
   | gate: architecture.md ∃
 

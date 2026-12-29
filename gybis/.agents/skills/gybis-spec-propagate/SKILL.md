@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Propagate architecture and specifications to implementation and test suite
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
   | output: Implementation code and test suite generated, consistent, passing, and supported by complete obligation evidence
+  | report_contract: source snapshot, target snapshot, owner verification, and generated-evidence handoff
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ obligation_evidence_complete = true
   | parent = /gybis-weed: obligation_evidence_complete is a completion gate, not a precondition for creating missing tests or implementation

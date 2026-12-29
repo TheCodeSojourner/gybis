@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Extract emergent terms from architecture.md + specs/**/*.allium + implementation evidence and consolidate them into a shared canonical term set (DDD ubiquitous language) through human conflict resolution
   | input: architecture.md (∃ + complete), specs/**/*.allium (all ∃ + valid), implementation source
   | output: vocabulary.md with candidate terms, conflicts, and human-resolved canonical forms
+  | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
   | interaction: interactive
   | gate: architecture.md ∃ ∧ specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ vocabulary.md ¬∃
 

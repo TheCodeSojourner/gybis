@@ -6,7 +6,7 @@ disable-model-invocation: false
 ---
 
 λ gybis-arch-weed(x).
-  purpose: Diagnose architecture/specification divergences and repair only architecture-owned findings
+  purpose: Diagnose architecture/specification divergences at the adjacent architecture-specifications boundary and repair only architecture-owned findings
   | input: architecture.md ∃, specs/**/*.allium ∃ ∧ valid
   | output: architecture-owned resolutions, read-only specification findings, and owner handoffs
   | interaction: interactive

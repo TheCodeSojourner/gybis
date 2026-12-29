@@ -9,6 +9,8 @@ disable-model-invocation: false
   purpose: Validate vocabulary.md internal syntax, completeness, identity, synonym, and association integrity; apply deterministic repairs and prepare bounded semantic repair plans
   | input: vocabulary.md (∃)
   | output: Internal integrity findings, repair and verification summary, and structured delegation result
+  | report_contract: ValidationReport ∋ ArtifactSnapshot ∧ owner_verification
+  | reuse_rule: reuse report only_if snapshot_hashes_match
   | interaction: interactive
   | gate: vocabulary.md ∃
 

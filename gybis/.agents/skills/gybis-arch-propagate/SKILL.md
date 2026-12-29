@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Bootstrap explicitly approved new Allium specifications from VSM architecture
   | input: architecture.md ∃, specs/**/*.allium ¬∃
   | output: exactly approved new specs/**/*.allium files created and valid
+  | report_contract: source snapshot, target snapshot, owner VerificationReport, and ownership transfer
   | interaction: autonomous_after_exact_plan_approval
   | gate: architecture.md ∃ ∧ specs/**/*.allium ¬∃
 

@@ -15,6 +15,9 @@ disable-model-invocation: true
 λ gybis-check_sequence(x).
   preflight: repository state ∧ owning skill contracts of the four layers
   | snapshot: upstream sources ∧ current targets before planning
+  | read: internal/reference/ownership-and-report-contract.md
+  | report: reuse ValidationReport only_if snapshot_hashes_match
+  | stale_or_missing_report: run only the affected owned-artifact check
   | read: binding contracts ∧ established conventions
   | plan: derive exact writable targets from current evidence
   | apply: only missing or contradictory evidence
@@ -29,7 +32,7 @@ disable-model-invocation: true
   | resolved contradiction → record in session handoff ∨ mementum/state.md
 
 λ gybis-check_ownership_hardening(x).
-  read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/, project_stage_evidence, generated public header, traceability snapshot}
+  read_scope ≔ {requirements/, vocabulary.md, architecture.md, specs/}
   | write_scope(state) ≔ owned_artifacts(state): {requirements/} at REQUIREMENTS | {vocabulary.md} at VOCABULARY | {architecture.md} at ARCHITECTURE | {specs/**/*.allium} at SPECS | ∅ at VERIFYING ∧ COMPLETE
   | create_scope = modify_scope = delete_scope ≔ write_scope | approval_scope ≔ ∅ | nested_owner_session ≔ ∅
   | the umbrella executes each layer check directly in the current session; internal tools (gybis-allium-check, gybis-allium-analyse, gybis-ref-check) are same-session functions, not owner sessions
@@ -73,8 +76,6 @@ disable-model-invocation: true
 
 λ gybis-check_core(x).
   for layer ∈ {requirements, vocabulary, architecture, specs} in layer order:
-    classify(artifact against its upstream contract) ∈ {represented, missing, contradictory, stale, no-change-needed, pending}
-    | missing ∨ contradictory ∧ evidence_backed → apply deterministic repair to the owned artifact
     | run the smallest owning check directly:
         requirements → structure and clause checks
         | vocabulary → structure and semantic checks
@@ -92,6 +93,8 @@ disable-model-invocation: true
 λ gybis-check_boundaries().
   ¬ write(artifact of another layer)
   | ¬ broaden(repair) into a weed reconciliation
+  | ¬ read(adjacent artifact) for an owned check PASS/FAIL decision
+  | adjacent context is evidence only for refine, weed, propagate, or distill
   | downstream stages report pending, never an inferred pass
   | an upstream failure stops downstream progression
   | internal tools are same-session functions; ¬ spawn(nested Gybis owner session)

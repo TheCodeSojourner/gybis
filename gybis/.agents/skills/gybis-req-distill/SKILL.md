@@ -9,6 +9,7 @@ disable-model-invocation: true
   purpose: Distill initial requirements from existing vocabulary, architecture, specs, and implementation (brownfield entry point), producing requirement clauses plus new vocabulary term candidates
   | input: all present artifacts among {vocabulary.md, architecture.md, specs/**/*.allium, implementation}; read each if present
   | output: requirements/requirements-index.md + requirements/requirements-{module}.md ∧ vocabulary term candidates list (not written to vocabulary.md)
+  | report_contract: source snapshot, target snapshot, provenance, inferred semantics, owner VerificationReport
   | interaction: interactive
   | gate: (vocabulary.md ∃ ∨ architecture.md ∃ ∨ specs/**/*.allium ∃ ∨ implementation ∃) ∧ requirements/ ¬∃
 

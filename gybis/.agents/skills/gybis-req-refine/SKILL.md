@@ -9,6 +9,8 @@ disable-model-invocation: true
   purpose: Refine requirements structure and clarity locally — atomicity, deduplication, module organization — while preserving binding scope and avoiding cross-layer changes
   | input: requirements/ ∃ ∧ optional preapproved_repair_plan ∧ optional {invocation_mode, parent, parent_user_invoked}
   | output: restructured requirements/ preserving designator semantics and structured delegation result
+  | report_contract: consume ValidationReport ∧ emit RefinementReport
+  | stale_report: run gybis-req-check only_if report_missing ∨ snapshot_hash_changed
   | interaction: interactive ∨ autonomous(safe_only)
   | gate: requirements/ ∃ ∧ authorized_mode_selection ≡ true
   | fail_closed: missing_authorized_mode_selection → halt("An authorized refine mode selection is required")

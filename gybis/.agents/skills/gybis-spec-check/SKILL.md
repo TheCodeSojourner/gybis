@@ -9,6 +9,8 @@ disable-model-invocation: false
   purpose: Validate selected specs/**/*.allium internally and repair Allium-oracle findings until valid
   | input: specs/**/*.allium files exist | optional scope: {domain_concern | domain | all_specs} (default: all_specs)
   | output: Validation and repair report with structured delegation result
+  | report_contract: ValidationReport ∋ ArtifactSnapshot ∧ owner_verification
+  | reuse_rule: reuse report only_if snapshot_hashes_match
   | interaction: autonomous
   | gate: specs/**/*.allium ∃ ∧ ¬∅
   | constraint: writing_check_exception ∧ verifier_grounded(gybis-allium-gate)

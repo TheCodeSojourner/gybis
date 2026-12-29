@@ -9,6 +9,8 @@ disable-model-invocation: true
   purpose: Validate requirements/ internal integrity and, after one explicit approval, repair safely resolvable findings in a bounded check-repair-recheck loop
   | input: requirements/requirements-index.md + requirements/requirements-{module}.md (exist)
   | output: Severity-tagged findings, repair and verification summary, and structured delegation result
+  | report_contract: ValidationReport ∋ ArtifactSnapshot ∧ owner_verification
+  | reuse_rule: reuse report only_if snapshot_hashes_match
   | interaction: interactive
   | gate: requirements/ ∃ ∧ index ∃
 

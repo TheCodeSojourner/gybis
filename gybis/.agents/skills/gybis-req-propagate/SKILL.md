@@ -10,6 +10,7 @@ disable-model-invocation: true
   | input: requirements/ (valid per gybis-req-check)
   | input_from_parent: optional preapproved_repair_plan from /gybis-req-check ∨ vocabulary_bootstrap_only from /gybis-weed
   | output: vocabulary.md bootstrapped ∧ updated specs/tests with REQ traceability annotations ∧ architecture delta report
+  | report_contract: source snapshot, target snapshot, owner VerificationReport, and ownership transfer
   | interaction: interactive
   | gate: requirements/ ∃ ∧ req_check_status(requirements/) ∈ {PASS, WARNINGS}
 

@@ -9,6 +9,8 @@ disable-model-invocation: true
   purpose: Refine valid specifications for structure, clarity, and maintainability while preserving intended behavior
   | input: specs/**/*.allium ∃ ∧ valid
   | output: specs/**/*.allium structurally refined with behavior-preservation evidence
+  | report_contract: consume ValidationReport ∧ emit RefinementReport
+  | stale_report: run gybis-spec-check only_if report_missing ∨ snapshot_hash_changed
   | interaction: interactive ∨ autonomous(safe_only)
   | gate: specs/**/*.allium ∃ ∧ gybis-allium-gate = true ∧ explicit_human_mode_selection() ≡ true
   | fail_closed: missing_human_mode_selection → halt("Human mode selection is required")
