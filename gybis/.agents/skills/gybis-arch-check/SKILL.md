@@ -154,6 +154,7 @@ disable-model-invocation: false
     - mandatory_guardrails_not_ambiguous
     - decision_entries_not_placeholder_only
     - engineering_content: architecture may add mechanisms, responsibilities, protocols, resource controls, tooling, structure, and component boundaries
+    - boundary_classification: every architecture span is {complementary_mechanism, policy_rationale, adaptation, coordination, concrete_operation}
   | findings ≔ []
   | ∀ check ∈ checks:
     check_pass = false

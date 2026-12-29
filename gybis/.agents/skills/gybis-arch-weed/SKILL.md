@@ -115,6 +115,11 @@ disable-model-invocation: false
   | return(resolve_mode = decision ∧ orientation_choice = orientation_choice)
 
 λ gybis-arch-weed_correct_divergence(divergence, resolve_mode).
+  | pre_write:
+      classify(divergence.proposed_architecture_span) ∈ {complementary_mechanism, policy_rationale, adaptation, coordination, concrete_operation}
+      ∧ ¬matches_requirement_observable_behavior(divergence.proposed_architecture_span)
+      ∧ ¬duplicates_spec_obligation(divergence.proposed_architecture_span)
+      ∨ deny(write(architecture.md)) ∧ handoff(/gybis-arch-tend, architecture.md, duplicate_or_behavioral_span, modify, blocking=true, approval_required=true)
   divergence.type = non_canonical_term ∧ resolve_mode = yes
     ? halt("Resolution mode must explicitly select architecture repair or an owning-skill handoff")
   | resolve_mode = arch

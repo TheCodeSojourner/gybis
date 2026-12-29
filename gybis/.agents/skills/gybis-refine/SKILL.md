@@ -21,6 +21,8 @@ disable-model-invocation: true
   | read: binding contracts ∧ established conventions
   | plan: derive exact writable targets from current evidence
   | apply: only structural refinements the evidence classifies as missing or contradictory
+   | architecture_refinement_gate:
+       ¬introduce requirement_duplicate_span ∧ ¬introduce observable_behavior_span ∧ ¬copy specification_obligation
   | check: run the smallest owning check
   | repair: same layer on failure ∧ re-run the owning check
   | invalidate: re-run only directly affected downstream evidence

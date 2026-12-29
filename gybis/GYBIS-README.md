@@ -102,26 +102,26 @@ The boundary is: **`check` verifies one domain, applies deterministic repairs au
 The layer model is requirements + vocabulary → architecture → specs → tests → code.
 Requirements use exact canonical vocabulary terms. Architecture complements requirements with engineering mechanisms and constraints rather than restating requirement behavior. Specs derive from requirements, vocabulary, and applicable architecture. Tests cover Allium-generated specification obligations, and code follows specs and architecture.
 
-Use `/gybis-check` for ordered domain checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` for top-down convergence. Child skills retain their own write scopes and approval policies:
+Use `/gybis-check` for ordered owner checks, `/gybis-refine` for ordered domain optimization, and `/gybis-weed` to coordinate adjacent-boundary convergence. Child skills retain their own write scopes and approval policies:
 
 - check: requirements, vocabulary, architecture, specs
 - refine: requirements, vocabulary, architecture, specs
-- weed: requirements → vocabulary; requirements and vocabulary → architecture; requirements, vocabulary, and architecture → specifications; specifications and architecture → tests and code
+- weed: requirements/vocabulary; vocabulary/architecture; architecture/specifications; specifications/tests-and-implementation
 
 The umbrellas `/gybis-check`, `/gybis-refine`, and `/gybis-weed` are
 autonomous direct owners. Each executes its pass in the current session
 without nested Gybis owner sessions: `/gybis-check` runs the four layer checks
 in order and applies deterministic repairs to the artifact it is checking;
 `/gybis-refine` applies structural, meaning-preserving refinements; and
-`/gybis-weed` creates missing downstream artifacts and applies corrections
-directly in the target layer. Only skills with actual nested invokers remain
+`/gybis-weed` coordinates adjacent weed boundaries and reuses valid owner
+reports. Missing artifacts route to propagate or distill. Only skills with actual nested invokers remain
 model-invocable; the remaining public commands require explicit invocation.
 
-`/gybis-weed` creates missing downstream artifacts or applies corrections
-directly in the target layer, then verifies each stage before proceeding. It
-does not change upstream sources to resolve a divergence. Standalone domain
-weed skills retain their own existing behavior. These are instructions rather
-than guaranteed runtime sequencing or permissions.
+`/gybis-weed` resolves only one adjacent boundary per domain weed pass. It
+does not bootstrap, distill, or modify nonadjacent artifacts. Standalone domain
+weed skills retain their boundary-specific write scopes and approval policies.
+These are instructions rather than guaranteed runtime sequencing or
+permissions.
 
 Each umbrella stops after an upstream failure and reports lower layers or
 stages as pending rather than an inferred pass; it never treats unknown
@@ -148,7 +148,12 @@ Think of the sequence as a loop rather than a one-off command.
 4. Use `weed` when the discrepancy spans requirements, vocabulary, architecture, specs, or implementation and requires a human decision.
 5. Finish with `check` again if you want a final validation pass after convergence.
 
-For a change at a durable layer, `weed` each layer below it in turn (a vocabulary change runs `/gybis-vocab-weed`, then `/gybis-arch-weed`, then `/gybis-spec-weed`). If the change reaches specifications that already have code and tests, run `/gybis-spec-propagate` before `/gybis-spec-weed`. Repeat the loop until every affected layer passes `check` and a fresh pass produces no further change.
+For a change at a durable layer, run only the affected adjacent boundaries in
+turn. For example: vocabulary change → `/gybis-vocab-weed` for
+vocabulary/architecture; architecture change → `/gybis-arch-weed` for
+architecture/specifications; specification change → `/gybis-spec-weed` for
+specifications/tests-and-implementation. Use propagate for a missing
+downstream layer and distill for a missing brownfield upstream layer.
 
 ## Use Cases
 
@@ -316,7 +321,7 @@ Outcome: each session leaves behind durable memory instead of losing project kno
 - **No flat structures.** Everything has its place in the hierarchy.
 - **Forward propagation is top-down.** Higher layers constrain lower layers: Requirements > Vocabulary > Architecture (S5 ... S1) > Specs > Tests > Code.
 - **Brownfield distillation is bottom-up.** Distill commands reconstruct durable layers from existing specs, implementation, architecture, vocabulary, and requirements evidence.
-- **Upstream failures stop ordered checks.** `/gybis-check` and `/gybis-weed` stop or report downstream work when a required upstream stage fails; this does not make gybis an always-on process enforcer.
+- **Owned failures stop owner checks.** `/gybis-check` reports downstream work as pending when an owner check fails; `/gybis-weed` stops or hands off at the active adjacent boundary.
 - **Drift is surfaced by deliberate validation.** Check and weed commands detect and report divergence when invoked. Gybis does not continuously monitor the repository.
 
 ### Requirements Layer
@@ -416,7 +421,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-arch-propagate` (`/ga-propagate`)                        | Create initial specs from arch                            |
 | `/gybis-arch-refine` (`/ga-refine`)                              | Refine architecture structure & clarity                   |
 | `/gybis-arch-tend` (`/ga-tend`)                                  | Update arch with impact analysis                          |
-| `/gybis-arch-weed` (`/ga-weed`)                                  | Resolve divergence between arch and specs                 |
+| `/gybis-arch-weed` (`/ga-weed`)                                  | Resolve architecture/specifications divergence            |
 | `/gybis-check`                                                   | Check req, vocab, arch, and specs in layer order; apply deterministic repairs directly |
 | `/gybis-fini`                                                    | Persist memory before terminate                           |
 | `/gybis-help`                                                    | Show available commands                                   |
@@ -435,7 +440,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-req-propagate` (`/gr-propagate`)                         | Annotate specs/tests with REQ traceability                |
 | `/gybis-req-refine` (`/gr-refine`)                               | Refine requirements structure & clarity; explicit interactive or safe-only autonomous mode |
 | `/gybis-req-tend` (`/gr-tend`)                                   | Update requirements with impact analysis                  |
-| `/gybis-req-weed` (`/gr-weed`)                                   | Resolve divergence between requirements and downstream    |
+| `/gybis-req-weed` (`/gr-weed`)                                   | Resolve requirements/vocabulary divergence                |
 | `/gybis-spec-check` (`/gs-check {concern\|domain\|all}`)         | Validate selected Allium specs with external verification  |
 | `/gybis-spec-describe` (`/gs-describe {concern\|domain\|all}`)   | Describe specs in stakeholder prose or markdown           |
 | `/gybis-spec-distill` (`/gs-distill`)                            | Create initial specs from code/tests                      |
@@ -443,8 +448,8 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-spec-propagate` (`/gs-propagate {concern\|domain\|all}`) | Create initial code/tests                                 |
 | `/gybis-spec-refine` (`/gs-refine`)                              | Refine specs structure & clarity                          |
 | `/gybis-spec-tend` (`/gs-tend`)                                  | Update specs with impact analysis                         |
-| `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve divergence between specs and code                 |
-| `/gybis-weed`                                                    | Reconcile downstream layers in top-down source-of-truth order |
+| `/gybis-spec-weed` (`/gs-weed`)                                  | Resolve specifications/tests-and-implementation divergence |
+| `/gybis-weed`                                                    | Coordinate adjacent-boundary weed passes                  |
 | `/gybis-vocab-check` (`/gv-check`)                               | Check vocabulary.md internal syntax and structure          |
 | `/gybis-vocab-describe` (`/gv-describe`)                         | Describe vocabulary in stakeholder prose                  |
 | `/gybis-vocab-distill` (`/gv-distill`)                           | Extract vocabulary from arch/specs/code                   |
@@ -452,7 +457,7 @@ This section defines who decides what and when, for all non-memory operations.
 | `/gybis-vocab-propagate` (`/gv-propagate`)                       | Create initial architecture from req + vocab              |
 | `/gybis-vocab-refine` (`/gv-refine`)                             | Refine vocabulary structure & clarity                     |
 | `/gybis-vocab-tend` (`/gv-tend`)                                 | Update vocabulary with impact analysis                    |
-| `/gybis-vocab-weed` (`/gv-weed`)                                 | Resolve divergence between vocab and downstream           |
+| `/gybis-vocab-weed` (`/gv-weed`)                                 | Resolve vocabulary/architecture divergence               |
 
 ## Upstream Citations
 

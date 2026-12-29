@@ -28,7 +28,7 @@ Every requirement recorded in `requirements/` is binding. A stage is not a lifec
 
 `/gybis-req-check` validates only the internal consistency and completeness of `requirements/`. It checks designators, module ordering, clause structure, internal references, and traceability footers. It does not inspect downstream artifacts or report downstream stage readiness.
 
-Vocabulary and requirements track together. `/gybis-req-propagate` may seed missing canonical terms, and `/gybis-vocab-tend` resolves terminology decisions. `/gybis-req-weed` remains the tool for divergence involving downstream evidence.
+Vocabulary and requirements track together. `/gybis-req-propagate` may seed missing canonical terms, and `/gybis-vocab-tend` resolves terminology decisions. `/gybis-req-weed` resolves divergence only at the requirements/vocabulary boundary.
 
 ## 3. Curate Vocabulary
 
@@ -36,7 +36,7 @@ Check whether the capability needs a durable cross-layer term in [vocabulary.md]
 
 Add a term (i.e., `/gybis-vocab-tend`) only when it is normative, reused across project layers, or ambiguous enough that future artifacts need one canonical name. Prefer canonical PascalCase terms so they can be reused consistently.
 
-Do not add incidental implementation details, tool names, one-off examples, or configuration knobs to the vocabulary. Use `/gybis-vocab-check` for internal vocabulary integrity and `/gybis-vocab-weed` for cross-layer divergence.
+Do not add incidental implementation details, tool names, one-off examples, or configuration knobs to the vocabulary. Use `/gybis-vocab-check` for internal vocabulary integrity and `/gybis-vocab-weed` for the vocabulary/architecture boundary.
 
 When requirements introduce canonical stakeholder-facing terms, the vocabulary stage should represent them. A missing or unresolved vocabulary stage is `pending_stage` or an actionable vocabulary gap, not evidence that the requirement is deferred.
 
@@ -98,20 +98,18 @@ After the focused check passes, run the relevant broader quality gates for the r
 
 ## 9. Use Umbrella Operations Carefully
 
-Use `/gybis-check`, `/gybis-refine`, and `/gybis-weed` when a complete ordered pass is useful:
+Use `/gybis-check`, `/gybis-refine`, and `/gybis-weed` when a complete owner or boundary pass is useful:
 
 - `/gybis-check` runs requirements, vocabulary, architecture, and specifications in layer order.
 - `/gybis-refine` runs the same domains in refinement order.
-- `/gybis-weed` reconciles requirements into vocabulary; requirements and vocabulary into architecture; requirements, vocabulary, and architecture into specifications; then specifications and architecture into tests and code.
+- `/gybis-weed` coordinates these adjacent boundaries: requirements/vocabulary; vocabulary/architecture; architecture/specifications; specifications/tests-and-implementation.
 
 These umbrella commands are autonomous direct owners. Each umbrella executes
 its pass itself in the current session, without nested Gybis owner sessions or
-per-layer approval stalls. Each umbrella owns one layer artifact or one stage's
-downstream targets at a time, applies only deterministic evidence-backed
-changes, and stops with an exact blocker when a change requires semantics the
-repository evidence does not define. `/gybis-weed` creates missing downstream
-artifacts and applies corrections directly in the target layer; its top-down
-direction does not change the behavior of direct domain weed commands.
+repeated owner checks. `/gybis-check` validates owned artifacts; `/gybis-refine`
+reuses owner reports and performs owned structural refinements; `/gybis-weed`
+invokes the exact adjacent boundary and routes missing artifacts to propagate
+or distill. Semantic changes stop with an exact blocker or approval request.
 
 The umbrella commands no longer delegate to domain children. Direct domain
 check, refine, weed, propagate, and tend commands keep their own contracts,
@@ -119,9 +117,10 @@ write scopes, and mode rules. `disable-model-invocation` now defaults to true
 for the public skills the umbrellas no longer invoke; hosts select only the
 umbrellas and the skills that retain actual nested invokers.
 
-Check results report validity and actual changes. Each umbrella stops on an
-upstream failure, reports lower layers or stages as pending rather than an
-inferred pass, and re-runs the owning check of every artifact it modified.
+Check results report validity and actual changes. A failed owner stops
+downstream progression and reports pending work rather than an inferred pass.
+An umbrella reuses valid owner reports and re-runs only the owner check affected
+by a change.
 
 Commits and git automation remain human-owned. Recheck or verify every
 modified artifact through the owning skill, and run the relevant broader

@@ -21,6 +21,8 @@ disable-model-invocation: true
   | read: binding contracts ∧ established conventions
   | plan: derive exact writable targets from current evidence
   | apply: only missing or contradictory evidence
+  | architecture_repair_gate:
+      any architecture repair that restates requirements/spec behavior → handoff(/gybis-arch-migrate, architecture.md, boundary_violation, report_or_approved_cleanup)
   | check: run the smallest owning check
   | repair: same layer on failure ∧ re-run the owning check
   | invalidate: re-run only directly affected downstream evidence

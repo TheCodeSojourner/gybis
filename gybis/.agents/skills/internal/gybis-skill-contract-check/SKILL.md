@@ -84,6 +84,15 @@ description: Internal skill - not user-facing
       ∧ write_scope(skill) ⊆ target_owner_artifacts(boundary_declared(skill))
       ∨ violation(adjacent_weed_boundary_drift, skill.name)
 
+λ gybis-skill-contract-check_check_architecture_write_boundary(skill).
+  writes_architecture(skill)
+    → body(skill) contains("Architecture Authoring Boundary")
+      ∨ body(skill) contains("architecture_complement_filter")
+      ∨ body(skill) contains("boundary_filter")
+      ∨ body(skill) contains("pre_plan")
+      ∨ body(skill) contains("pre_write")
+      ∨ violation(architecture_write_without_boundary_gate, skill.name)
+
 λ gybis-skill-contract-check_check_check_repairs(skill).
   action(skill.name) = check ∧ skill.name = gybis-spec-check
     → body(skill) contains("verifier")
@@ -145,6 +154,7 @@ description: Internal skill - not user-facing
         check_loop_role(skill),
         check_weed_verifier(skill),
         check_adjacent_weed_boundary(skill),
+        check_architecture_write_boundary(skill),
         check_check_repairs(skill),
         check_create_only(skill),
         check_absence_spelling(skill),

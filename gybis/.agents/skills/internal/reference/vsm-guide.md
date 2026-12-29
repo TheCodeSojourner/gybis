@@ -167,3 +167,26 @@ Multi-line lambdas indent continuations, use `|` for independent clauses:
 λ(map, S2, new_interaction_protocol_between_parts)
 λ(map, S1, new_tool ∨ command ∨ concrete_recipe)
 λ(map, cascade, S1→S5: trace(upward, check(each_layer)))
+
+## Architecture Authoring Boundary
+
+Architecture may contain identity, policy, adaptation, enforcement mechanisms,
+resource controls, protocols, structure, tooling, and component boundaries.
+
+Architecture must not restate stakeholder-observable behavior already owned by
+requirements. Specifications are behavioral source material; deriving
+architecture must not copy spec obligations, contracts, or observable outcomes
+as architecture entries.
+
+Before every architecture create or modify:
+
+1. classify every proposed span as requirement duplication, observable behavior,
+   complementary mechanism, policy/rationale, or unresolved match
+2. remove or reject requirement duplication and observable behavior
+3. retain only complementary engineering content
+4. verify S5/S4/S3/S2/S1 hierarchy and policy/enforcement boundaries
+5. if a semantic match is unresolved, stop and request an exact architecture-only
+   approval rather than copying upstream behavior
+
+An architecture write is invalid when it adds stakeholder behavior, API behavior,
+or specification obligations that belong to requirements/specifications.

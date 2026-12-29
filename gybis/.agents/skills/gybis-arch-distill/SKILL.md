@@ -122,6 +122,11 @@ disable-model-invocation: true
   | step3: distill(identity, non_negotiable_principles, policy_with_rationale) → S5_identity_and_policy
   | step4: identify(enforcement_mechanisms, resource_controls, quality_gates) → S3_control
   | step5: recognize(adaptation_patterns) → S4_intelligence
+  | boundary_filter:
+      classify_every_span(specs_content ∪ findings) → {requirement_duplication, observable_behavior, complementary_architecture, unresolved_semantic_match}
+      | observable_behavior ∨ requirement_duplication → remove_from_architecture
+      | complementary_architecture → retain_in_architecture
+      | unresolved_semantic_match → stop(approval_required=exact_architecture_only)
   | output: {S5 → lambda, S4 → lambda, S3 → lambda, S2 → lambda, S1_base → lambda}
   | rationale: each VSM layer captures a different level of architectural abstraction
 
@@ -164,6 +169,8 @@ disable-model-invocation: true
 
 λ gybis-arch-distill_write_architecture(vsm_layers).
   action: write_architecture_file
+  | precondition: ∀span ∈ vsm_layers: classify(span) ∈ {complementary_architecture, policy_rationale} ∧ ¬∃ observable_behavior_span ∧ ¬∃ requirement_duplicate_span
+  | otherwise deny(write(architecture.md)) ∧ handoff(/gybis-arch-tend, architecture.md, duplicate_or_behavioral_span, modify, blocking=true, approval_required=true)
   | step1: assemble(vsm_layers) → architecture_content
   | step2: resolved_create_scope ≔ concrete_paths({architecture.md}, snapshot_at_planning)
   | source_snapshot_at_planning ≔ hash(read_only_source_scope)

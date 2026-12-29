@@ -95,6 +95,12 @@ disable-model-invocation: true
 
 λ gybis-arch-tend_apply_changes(developer_feedback, impact_analysis).
   proposed_actions ≔ {{owner: /gybis-arch-tend, operation: modify, source: change.source, target: architecture.md, expected_effect: change.expected_effect} | change ∈ developer_feedback.proposed_changes}
+  | pre_plan: classify_every_span(developer_feedback.proposed_changes) → span_classes
+  | for each proposed span:
+      | matches_requirement_clause(span) ∨ duplicates_spec_obligation(span) → prohibit_architecture_write ∧ handoff(/gybis-arch-migrate, architecture.md, boundary_violation, report_or_approved_cleanup)
+      | mechanism_span ∨ policy_span ∨ adaptation_span ∨ protocol_span ∨ concrete_operation_span → allowed_architecture_content
+  | span_classes contains {requirement_duplication, observable_behavior, specification_obligation}
+      → remove_span_or_handoff(/gybis-arch-migrate, architecture.md, legacy_boundary_violation, report_only_or_approved_cleanup)
   | resolved_write_scope ≔ resolve_concrete_paths({architecture.md}, snapshot_at_planning)
   | ask_developer("Approve these exact architecture modify actions, resolved path, and effects for this invocation? " ⊕ proposed_actions ⊕ " (yes/no)") → approval
   | approval = yes
