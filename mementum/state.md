@@ -57,6 +57,17 @@
 🌀 session-3 | 2026-05-15 skills table displayed, session-terminate attempted
 
 ## Working Memory
+- **Current work**: Session-69 completed four fixed-point upsert sequences: 1) narrowed the umbrella/domain skills to owner, adjacent-boundary, propagate, distill, and tend responsibilities; 2) added architecture behavior-restatement prevention across propagate/distill/tend/weed/check/refine; 3) removed tend cross-layer impact analysis and routed adjacent diagnosis to weed; 4) extracted shared ownership/report mechanics and added startup preloading plus contract-check enforcement.
+- **Nucleus alignment**: Shared contract reuse now separates detailed authority/report rules from execution-critical inline invariants. Mutating skills declare and read `ownership-and-report-contract.md`; owner scopes, snapshot mismatches, approval scope, and read-only verification remain explicit in the skill itself.
+- **Validation**: `git diff --check` passes. Recent skill commits: `3d0a148`, `024df5f`, `f55469e`, `f53593e`. The worktree is clean. Contract checker and Allium runtime fixtures remain unexecuted.
+- **Decisions**: References supplement, rather than replace, inline execution-critical invariants. Tend skills own only their artifact and hand adjacent diagnosis to weed. Architecture generation and mutation reject requirements/spec observable-behavior restatement.
+- **Open questions**: Does reference loading remain reliable in the target harness? Does the contract checker fully detect mutable skills that omit shared startup reads or inline write/approval/verification guards?
+- **Recovery / next**: Run `gybis-skill-contract-check` and `gybis-ref-check`, then execute clean/malformed owner probes and snapshot-change probes. Commit follow-up closeout memory separately.
+- **Last updated**: 2026-12-30T11:58:32-07:00
+- **Sessions**: through session-69
+- **Last session ID**: session-69
+- **Status**: Branch `eliminate-need-for-weed-only` tracks `origin/eliminate-need-for-weed-only`; skill upserts are committed and worktree is clean.
+
 - **Current work**: Session-68 upserted `gybis-req-check`, `gybis-vocab-check`, `gybis-arch-check`, and `gybis-spec-check` on branch `eliminate-need-for-weed-only`. The four checks now validate only their owned domains: `requirements/`, `vocabulary.md`, `architecture.md`, or selected `specs/**/*.allium`. Cross-layer drift, stage readiness, downstream coverage, and downstream readiness evidence are excluded from normal check validation and remain weed-layer concerns.
 - **Nucleus alignment**: Added formal models, finding/result types, scope predicates, Lambda-quantified validation rules, deterministic-versus-semantic repair predicates, composed `*_validate` functions, and explicit read/write invariants. Remaining prose is limited to purpose headers and human-readable report/recommendation text.
 - **Validation**: Three scoped upserts are committed on the branch: requirements (`f9bef52`), vocabulary (`9486512`), and architecture/specification descriptions (`4c81628`). Spec-check cross-artifact source derivation was removed. `git diff --check` passes. Internal skill-contract runtime and Allium fixtures remain untested.
